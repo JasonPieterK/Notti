@@ -13,7 +13,7 @@ const root = new URL('./web/', import.meta.url), shots = process.argv[2];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const server = createServer(async (q, r) => {
   const p = new URL(q.url, 'http://x').pathname.slice(1) || 'index.html';
-  try { let b = await readFile(new URL(p, root)); if (p === 'index.html') b = String(b).replace('https://replace-me.invalid', API); r.writeHead(200, { 'content-type': types[extname(p)] }).end(b); } catch { r.writeHead(404).end(); }
+  try { let b = await readFile(new URL(p, root)); if (p === 'index.html') b = String(b).replace(/connect-src 'self'[^;]*;/, `connect-src 'self' ${API};`); r.writeHead(200, { 'content-type': types[extname(p)] }).end(b); } catch { r.writeHead(404).end(); }
 }).listen(0);
 const url = `http://localhost:${server.address().port}/`;
 
@@ -67,6 +67,10 @@ const write = (p, note) => p.evaluate(async note => {
   await st.saveNote({ ...n, title: note.title ?? n.title, blocks: note.blocks || n.blocks, updated: Date.now(), ...note.more });
 }, note);
 const step = async (name, f) => { try { await f(); console.log('ok  ', name); } catch (e) { console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
+
+// The page may only talk to the server it is configured for.
+const { SERVER } = await import('./web/config.js');
+assert.ok((await readFile(new URL('index.html', root), 'utf8')).includes(`connect-src 'self' ${new URL(SERVER).origin};`), 'connect-src in index.html');
 
 try {
   let a, b, recovery;

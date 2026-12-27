@@ -7,7 +7,7 @@ Server: `server/` (PHP 7.2 or newer with pdo_sqlite, any cPanel hosting). Tested
 2. File Manager → `public_html`: make a folder `notti-sync`, upload `notti-sync.zip` there, Extract.
 3. Edit `config.php`: put your email in `allow`, so strangers cannot use your server.
 4. Open `https://YOUR-DOMAIN/notti-sync/rest/v1/items` in a browser. `{"error":401}` means it works.
-5. Put `https://YOUR-DOMAIN/notti-sync` in `app/web/config.js`, and `https://YOUR-DOMAIN` in `connect-src` in `app/web/index.html`. Build the APK again.
+5. The app uses `https://360framed.com/notti-sync` (`app/web/config.js`, and `connect-src` in `app/web/index.html`). For another server, change both and build the APK again.
 
 ## How it works
 - Sign-in is optional. Email code, then a sync password (made once, typed on each new device) and a recovery key.
