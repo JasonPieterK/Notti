@@ -38,11 +38,12 @@ try {
     await p.waitForTimeout(100); await p.reload(); // a closed app keeps the text
     assert.equal(await p.locator('.wr').inputValue(), 'Eggs and shallots for Sunday');
     await tap('Save note'); await tap('Cover: shopping'); await tap('Sticker: egg'); await shot('04-decorate'); await tap('Done');
-    await p.locator('.card').nth(2).waitFor(); assert.equal(await p.locator('.card').count(), 3);
+    await p.locator('.rc').nth(2).waitFor(); assert.equal(await p.locator('.rc').count(), 3);
+    assert.equal(await p.locator('.phone .tree > li').count(), 3);
     await shot('05-home');
   });
   await step('editor', async () => {
-    await tap('New note'); await shot('06-new');
+    await p.locator('.dock').getByRole('button', { name: 'New page' }).click(); await shot('06-new');
     assert.equal(await p.locator('.title').evaluate(e => e === document.activeElement), true);
     await p.keyboard.type('Japan plan'); await p.keyboard.press('Enter');
     await p.keyboard.type('Ten days #travel'); await p.keyboard.press('Enter');
@@ -81,46 +82,94 @@ try {
     assert.deepEqual(await body(), before); assert.ok(before.length > 9);
     assert.ok((await body()).some(([t, x]) => t === 'table' && x.includes('Hotel')));
   });
+  const make = () => p.locator('.dock').getByRole('button', { name: 'New page' }).click();
+  const home = async () => { await p.waitForTimeout(400); await p.goto(url + '#/'); await p.reload(); await p.locator('.home').waitFor(); };
+  const rows = () => p.locator('.phone .tr a span').allInnerTexts();
+  const menu = async (title, item) => { await tap(`Options for ${title}`); await p.locator('.sheet').getByText(item, { exact: true }).click(); };
+  const settings = async () => { await tap('Workspace menu'); await p.locator('.sheet').getByText('Settings').click(); };
   await step('search and backlinks', async () => {
-    await p.goto(url + '#/'); await p.reload(); await tap('Search');
-    await p.keyboard.type('find my note about tokio'); await p.locator('.best').getByText('Japan plan').waitFor(); await shot('11-search');
-    await tap('Clear search'); await p.keyboard.type('eggs'); await p.locator('.best').click();
+    await home(); await p.locator('.dock .find').click();
+    await p.getByText('Today', { exact: true }).waitFor(); await p.keyboard.type('find my note about tokio'); await p.locator('.hits').getByText('Japan plan').waitFor(); await shot('11-search');
+    await p.locator('.sf input').fill('eggs'); await p.locator('.hits a b', { hasText: 'Eggs and' }).click();
     await tap('1 note links here'); await p.locator('.sheet .row').click();
     assert.equal(await p.locator('.title').inputValue(), 'Japan plan');
+    await p.locator('.meta a', { hasText: '#travel' }).click(); assert.equal(await p.locator('.sf input').inputValue(), 'travel');
+    await tap('Close search'); assert.equal(await p.locator('.title').inputValue(), 'Japan plan');
     await back(); await back(); await back(); assert.equal(await p.locator('.home').count(), 1);
   });
-  await step('folder, menu, delete, undo, restore', async () => {
-    await tap('Menu and filter'); await shot('12-menu'); await p.locator('.sheet').getByText('New folder').click();
-    await p.locator('.field').fill('Travel'); await tap('Save'); await p.getByText('No notes here yet.').waitFor();
-    await tap('New note'); await p.keyboard.type('Packing'); await back(); assert.equal(await p.locator('.card').count(), 1);
-    await p.locator('.card').click({ button: 'right' }); await shot('13-note-menu'); await p.locator('.sheet').getByText('Delete').click();
-    await p.locator('#toast button').click(); await p.locator('.card').waitFor();
-    await p.locator('.card').click({ button: 'right' }); await p.locator('.sheet').getByText('Delete').click(); await p.getByText('No notes here yet.').waitFor();
-    await back(); await tap('Menu and filter'); await p.locator('.sheet').getByText('Recently deleted').click(); await shot('14-trash');
-    await p.locator('.tr1').click(); await p.locator('.sheet').getByText('Restore').click(); await p.getByText('No deleted notes.').waitFor();
-    await back();
+  await step('sub-pages, move, favorite', async () => {
+    await make(); await p.keyboard.type('Travel'); await home();
+    await tap('Add a page inside Travel'); await p.keyboard.type('Packing'); await home();
+    assert.ok((await rows()).includes('Packing')); await shot('12-tree');
+    await p.locator('.phone .tr a', { hasText: 'Travel' }).click(); await p.locator('.body .pg', { hasText: 'Packing' }).waitFor();
+    await home(); await menu('Japan plan', 'Move to'); await p.locator('.sheet').getByText('Travel').click(); await p.waitForTimeout(300);
+    await tap('Show pages inside Travel'); await tap('Show pages inside Travel'); assert.ok((await rows()).includes('Japan plan'));
+    await menu('Travel', 'Add to Favorites'); await p.locator('.phone .s-favorites').waitFor();
+    await tap('Options for Travel').catch(() => {});
   });
-  await step('an empty note is not kept', async () => { const n = await p.locator('.card').count(); await tap('New note'); await back(); assert.equal(await p.locator('.card').count(), n); });
-  await step('starter from a new note', async () => { await tap('New note'); await tap('Recipes'); assert.equal((await body())[0][1], 'What you need'); await tool('Undo'); await back(); });
+  await step('icon, font, duplicate', async () => {
+    await home(); await p.locator('.phone .s-private .tr a', { hasText: 'Travel' }).click(); await tap('More'); await shot('13-actions');
+    await p.locator('.sheet').getByText('Add icon').click(); await tap('🚆'); await p.locator('.pgi', { hasText: '🚆' }).waitFor();
+    await tap('More'); await p.locator('.fonts').getByText('Serif').click(); await tap('Close');
+    assert.equal(await p.locator('.note').getAttribute('data-font'), 'serif'); await shot('13-page');
+    await tap('More'); await p.locator('.sheet').getByText('Duplicate').click(); await p.waitForFunction(() => document.querySelector('.title')?.value === 'Travel (copy)');
+    assert.equal(await p.locator('.body .pg').count(), 2);
+    await home(); assert.equal(await p.locator('.phone .s-private .tree > li', { hasText: 'Travel (copy)' }).count(), 1);
+  });
+  await step('trash takes sub-pages, undo, restore', async () => {
+    const before = await rows();
+    await p.locator('.phone .s-private').getByRole('button', { name: 'Options for Travel', exact: true }).click(); await p.locator('.sheet').getByText('Move to Trash').click();
+    await p.waitForTimeout(300); assert.ok(!(await rows()).includes('Packing'));
+    await p.locator('#toast button').click(); await p.waitForTimeout(300); assert.deepEqual(await rows(), before);
+    await p.locator('.phone .s-private').getByRole('button', { name: 'Options for Travel', exact: true }).click(); await p.locator('.sheet').getByText('Move to Trash').click();
+    await tap('Workspace menu'); await p.locator('.sheet').getByText('Trash').click(); await shot('14-trash');
+    assert.equal(await p.locator('.tr1').count(), 1);
+    await p.locator('.tr1').click(); await p.locator('.sheet').getByText('Restore').click(); await p.getByText('Trash is empty.').waitFor();
+    await home(); assert.ok((await rows()).includes('Travel'));
+  });
+  await step('an empty page is not kept, inbox', async () => {
+    const n = (await rows()).length; await make(); await back(); assert.equal((await rows()).length, n);
+    await tap('Inbox'); await p.getByText('You are all caught up').waitFor(); await shot('14-inbox'); await tap('Home');
+  });
+  await step('starter from a new page', async () => { await make(); await tap('Recipes'); assert.equal((await body())[0][1], 'What you need'); await tool('Undo'); await back(); });
+  await step('folders from version 0.1 become pages', async () => {
+    await home();
+    await p.evaluate(() => new Promise(ok => {
+      indexedDB.open('notti').onsuccess = e => {
+        const tx = e.target.result.transaction(['notes', 'kv'], 'readwrite');
+        tx.objectStore('notes').put({ id: 'oldnote', title: 'Old note', blocks: [{ t: 'text', h: 'kept' }], folder: 'oldfolder', cover: '', sticker: '', parent: '', pin: false, day: '', starter: false, created: 1, updated: 1, deleted: 0 }, 'oldnote');
+        const get = tx.objectStore('kv').get('prefs');
+        get.onsuccess = () => tx.objectStore('kv').put({ ...get.result, folders: [{ id: 'oldfolder', name: 'Old folder' }] }, 'prefs');
+        tx.oncomplete = () => { e.target.result.close(); ok(); };
+      };
+    }));
+    await p.reload(); await tap('Show pages inside Old folder'); assert.ok((await rows()).includes('Old note'));
+    await p.locator('.phone .tr a', { hasText: 'Old folder' }).click(); await p.locator('.body .pg', { hasText: 'Old note' }).waitFor();
+  });
   await step('backup, erase, restore', async () => {
-    const n = await p.locator('.card').count();
-    await tap('Menu and filter'); await p.locator('.sheet').getByText('Settings').click(); await shot('15-settings');
+    await home(); const n = await p.locator('.phone .s-private .tree > li').count();
+    await settings(); await shot('15-settings');
     const [d] = await Promise.all([p.waitForEvent('download'), p.getByText('Save a backup', { exact: true }).click()]); const file = await d.path();
-    await p.getByRole('tab', { name: 'Advanced' }).click(); await shot('16-advanced');
-    await p.getByText('Delete all notes', { exact: true }).click(); await tap('Delete everything'); await p.getByText('Write your first note').waitFor(); await shot('17-empty');
-    await p.goto(url + '#/settings'); await p.reload();
+    await p.getByText('Delete all pages', { exact: true }).click(); await tap('Delete everything'); await p.locator('.phone .row.add').waitFor(); assert.equal(await p.locator('.tr').count(), 0); await shot('17-empty');
+    await settings();
     // A backup from a stranger must not run code.
-    const evil = JSON.parse(await readFile(file)); evil.notes.push({ id: 'evil', title: '<img src=x onerror=alert(1)>', updated: 1, cover: 'art:"><script>', blocks: [{ t: 'text', h: '<img src=x onerror=alert(1)><b onclick=alert(1)>hi</b>' }, { t: 'draw', d: { s: [{ k: 'pen', c: '"><script>', p: [1, 2, 'x', 4] }] } }] });
+    const evil = JSON.parse(await readFile(file)); evil.notes.push({ id: 'evil', title: '<img src=x onerror=alert(1)>', updated: 1, icon: '<img src=x>', font: '"><script>', cover: 'art:"><script>', blocks: [{ t: 'text', h: '<img src=x onerror=alert(1)><b onclick=alert(1)>hi</b>' }, { t: 'draw', d: { s: [{ k: 'pen', c: '"><script>', p: [1, 2, 'x', 4] }] } }] });
     const c = p.waitForEvent('filechooser'); await p.getByText('Restore a backup', { exact: true }).click();
     await (await c).setFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(evil)) });
-    await p.getByText(/notes restored/).waitFor(); await p.goto(url + '#/n/evil'); await p.reload();
+    await p.getByText(/pages restored/).waitFor(); await p.goto(url + '#/n/evil'); await p.reload();
     assert.equal(await p.locator('.body').evaluate(e => e.querySelector('.b').innerHTML), '<b>hi</b>');
-    await p.goto(url + '#/'); await p.reload(); assert.equal(await p.locator('.card').count(), n + 1);
-    await p.locator('.card', { hasText: 'Japan plan' }).click(); await p.locator('.b[data-t=photo] img[src^=blob]').waitFor(); await p.locator('audio[src^=blob]').waitFor();
+    assert.equal(await p.locator('.pgi').textContent(), '');
+    await home(); assert.equal(await p.locator('.phone .s-private .tree > li').count(), n + 1);
+    await p.locator('.rc', { hasText: 'Japan plan' }).or(p.locator('.phone .tr a', { hasText: 'Japan plan' })).first().click().catch(async () => { await tap('Show pages inside Travel'); await p.locator('.phone .tr a', { hasText: 'Japan plan' }).click(); });
+    await p.locator('.b[data-t=photo] img[src^=blob]').waitFor(); await p.locator('audio[src^=blob]').waitFor();
+  });
+  await step('dark theme', async () => {
+    await home(); await settings(); await p.getByLabel('Theme').selectOption('dark'); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('20-dark-settings');
+    await home(); await shot('21-dark-home'); await p.locator('.phone .tr a').first().click(); await shot('22-dark-page'); await tap('More'); await shot('23-dark-actions');
   });
   await step('wide screen and Indonesian', async () => {
     await p.setViewportSize({ width: 1280, height: 800 }); await shot('18-wide');
-    await p.goto(url + '#/settings'); await tap('Indonesia'); await p.setViewportSize({ width: 390, height: 800 }); await shot('19-indonesian');
+    await tap('Close'); await p.goto(url + '#/settings'); await p.getByLabel('Language').selectOption('id'); await p.setViewportSize({ width: 390, height: 800 }); await shot('19-indonesian');
   });
   assert.deepEqual(problems, []);
   console.log('all good');

@@ -1,6 +1,6 @@
 // The note body: one editable area. Each child is a block: text, list item, table, photo, drawing and so on.
 import { t } from './i18n.js';
-import { esc, clean, TYPES, titleOf, notes, alive, saveFile, showFiles, newNote, saveNote } from './store.js';
+import { esc, clean, TYPES, titleOf, notes, live, alive, saveFile, showFiles, newNote, saveNote } from './store.js';
 import { $, ic, layer, shut, toast, pickFile } from './ui.js';
 import { drawing, openDrawing } from './draw.js';
 
@@ -26,7 +26,11 @@ function make(b) {
   // A new recording does not know its own length until the player looks for the end.
   if (b.t === 'audio') el.firstChild.addEventListener('loadedmetadata', e => { const a = e.target; if (a.duration === Infinity) { a.currentTime = 1e9; a.addEventListener('seeked', () => { a.currentTime = 0; }, { once: true }); } });
   if (b.t === 'draw') el.innerHTML = `<button class="dr" data-e="draw" aria-label="${t('edit')}">${drawing(b.d)}</button>` + more;
-  if (b.t === 'page') { const n = notes.get(b.n); el.innerHTML = `<button class="pg" data-note="${esc(b.n)}">${ic('file-text', 22)}<span>${esc(titleOf(n))}</span></button>` + more; }
+  if (b.t === 'page') {
+    const n = live(b.n);
+    el.classList.toggle('gone', !n); // kept, so the page comes back after Restore
+    el.innerHTML = `<button class="pg" data-note="${esc(b.n)}">${n?.icon ? `<i>${esc(n.icon)}</i>` : ic('file-text', 22)}<span>${esc(titleOf(n))}</span></button>` + more;
+  }
   if (b.t === 'table') el.innerHTML = `<div class="ts"><table>${b.r.map(r => `<tr>${r.map(c => `<td contenteditable="true">${c || '<br>'}</td>`).join('')}</tr>`).join('')}</table></div>` + more;
   return el;
 }
@@ -132,7 +136,7 @@ export function editor(root, bar, note, { changed, go }) {
     draw: () => { const b = { t: 'draw', d: { s: [] } }; insert(b); sketch([...root.children].find(x => x.data === b)); },
     photo: () => pickFile('image/*', async f => { try { insert({ t: 'photo', f: await saveFile(await shrink(f)) }); } catch (e) { console.error(e); toast(t('badPhoto')); } }),
     audio: record,
-    page: async () => { const n = newNote({ parent: note.id, folder: note.folder }); await saveNote(n); insert({ t: 'page', n: n.id }); go('#/n/' + n.id); $('.title').focus(); },
+    page: async () => { const n = newNote({ parent: note.id }); await saveNote(n); insert({ t: 'page', n: n.id }); go('#/n/' + n.id); $('.title').focus(); },
     link: () => { root.focus({ preventScroll: true }); if (!block()) caret(target(), true); document.execCommand('insertText', false, '[['); typed(); },
   };
   function put(type) {

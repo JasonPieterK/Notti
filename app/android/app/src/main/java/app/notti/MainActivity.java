@@ -8,6 +8,7 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -15,6 +16,8 @@ import android.os.Bundle;
 import android.provider.MediaStore;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsetsController;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -89,6 +92,30 @@ public class MainActivity extends Activity {
             });
         }
         web.loadUrl(START);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        web.evaluateJavascript("window.systemTheme && systemTheme()", null); // the phone changed light or dark
+    }
+
+    /** Colours the areas around the page to match it. */
+    @SuppressWarnings("deprecation")
+    private void paint(boolean dark) {
+        int colour = dark ? 0xFF191919 : 0xFFF6F2E7;
+        web.setBackgroundColor(colour);
+        ((View) web.getParent()).setBackgroundColor(colour);
+        Window w = getWindow();
+        w.setStatusBarColor(colour);
+        if (Build.VERSION.SDK_INT >= 27) w.setNavigationBarColor(colour);
+        if (Build.VERSION.SDK_INT >= 30) {
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            w.getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
+        } else {
+            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT >= 27 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+            w.getDecorView().setSystemUiVisibility(dark ? 0 : light);
+        }
     }
 
     @Override
@@ -222,6 +249,16 @@ public class MainActivity extends Activity {
 
     /** What the page can ask Android to do. */
     private class Bridge {
+        @JavascriptInterface
+        public boolean systemDark() {
+            return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        }
+
+        @JavascriptInterface
+        public void theme(boolean dark) {
+            runOnUiThread(() -> paint(dark));
+        }
+
         @JavascriptInterface
         public void share(String title, String text) {
             Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, text);

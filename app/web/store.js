@@ -5,7 +5,9 @@ export const ARTS = ['shopping', 'plant', 'trip', 'cat', 'rain', 'recipe', 'stud
 export const STICKERS = ['egg', 'star', 'heart', 'leaf'];
 export const TYPES = ['text', 'h', 'todo', 'ul', 'ol', 'quote'];
 export const notes = new Map();
-export const prefs = { lang: '', sort: 'updated', folders: [], intro: false, tip: false, ob: null };
+export const FONTS = ['', 'serif', 'mono'];
+// `folders` is only read to turn the folders of version 0.1 into pages.
+export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], intro: false, tip: false, ob: null };
 export const events = { failed: () => {} };
 export const uid = () => crypto.randomUUID();
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -30,13 +32,14 @@ export async function load() {
   const old = Date.now() - 30 * 864e5;
   for (const n of [...notes.values()]) if (n.deleted && n.deleted < old) await erase(n.id);
   notes.forEach(index);
+  await foldersToPages(prefs.folders);
   dropUnusedFiles();
 }
 export const savePrefs = () => write('kv', s => s.put({ ...prefs }, 'prefs')).catch(() => {});
 
 export function newNote(x = {}) {
   const now = Date.now();
-  return { id: uid(), title: '', blocks: [{ t: 'text', h: '' }], cover: '', sticker: '', folder: '', parent: '', pin: false, day: '', starter: false, created: now, updated: now, deleted: 0, ...x };
+  return { id: uid(), title: '', blocks: [{ t: 'text', h: '' }], cover: '', icon: '', font: '', sticker: '', folder: '', parent: '', pin: false, day: '', starter: false, created: now, updated: now, deleted: 0, ...x };
 }
 export async function saveNote(n) {
   notes.set(n.id, n);
@@ -53,6 +56,7 @@ export async function eraseAll() {
   for (const id of notes.keys()) call('remove', id);
   notes.clear();
   prefs.folders = [];
+  prefs.open = [];
   await savePrefs();
 }
 
@@ -85,15 +89,86 @@ export function asText(n) {
   return [n.title, '', ...n.blocks.map(b => {
     k = b.t === 'ol' ? k + 1 : 0;
     if (b.t === 'table') return b.r.map(r => r.map(textOf).join(' | ')).join('\n');
-    if (b.t === 'page') return titleOf(notes.get(b.n));
+    if (b.t === 'page' && live(b.n)) return titleOf(notes.get(b.n));
+    if (b.t === 'page') return '';
     return ({ todo: b.done ? '☑ ' : '☐ ', ul: '• ', ol: k + '. ' }[b.t] || '') + textOf(b.h);
   })].join('\n').trim();
 }
 export const titleOf = n => n ? n.title.trim() || plain(n).split('\n')[0].slice(0, 80) || t('untitled') : t('untitled');
 export const tagsOf = n => [...new Set([...plain(n).matchAll(/(?:^|\s)#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu)].map(m => m[1].toLowerCase()))];
 export const alive = () => [...notes.values()].filter(n => !n.deleted);
-export const parentOf = n => { const p = notes.get(n.parent); return p && !p.deleted ? p : null; };
-export const isBlank = n => !n.cover && !n.sticker && (!n.title.trim() || !!n.day) && !plain(n).trim() && n.blocks.every(b => TYPES.includes(b.t) || b.t === 'hr' || b.t === 'table');
+export const live = id => { const n = notes.get(id); return n && !n.deleted ? n : null; };
+/** The page this page is inside. A loop from a bad backup counts as no parent, so no page gets lost. */
+export function parentOf(n) {
+  const first = live(n.parent), seen = new Set([n.id]);
+  for (let p = first; p; p = live(p.parent)) { if (seen.has(p.id)) return null; seen.add(p.id); }
+  return first;
+}
+export const childrenOf = id => alive().filter(n => n.parent === id && parentOf(n)).sort((a, b) => a.created - b.created);
+/** Every page inside a page, deleted ones too. */
+export function inside(id) {
+  const out = [], seen = new Set([id]);
+  for (const at of seen) for (const n of notes.values()) if (n.parent === at && !seen.has(n.id)) { seen.add(n.id); out.push(n); }
+  return out;
+}
+
+// ---- The page tree
+/** Puts the block that opens `child` at the end of its parent page. */
+export async function addLink(parent, child) {
+  if (parent.blocks.some(b => b.n === child)) return;
+  const last = parent.blocks.at(-1), empty = last?.t === 'text' && !textOf(last.h).trim();
+  parent.blocks.splice(parent.blocks.length - (empty ? 1 : 0), 0, { t: 'page', n: child });
+  if (!empty) parent.blocks.push({ t: 'text', h: '' });
+  parent.updated = Date.now();
+  await saveNote(parent);
+}
+export async function move(n, to) {
+  const from = notes.get(n.parent);
+  if (from) {
+    from.blocks = from.blocks.filter(b => b.n !== n.id);
+    if (!from.blocks.length) from.blocks = [{ t: 'text', h: '' }];
+    await saveNote(from);
+  }
+  n.parent = to;
+  await saveNote(n);
+  if (live(to)) await addLink(notes.get(to), n.id);
+}
+/** A page and the pages inside it go to Trash together, and come back together. */
+export async function trash(n) {
+  const at = Date.now();
+  for (const x of [n, ...inside(n.id).filter(x => !x.deleted)]) { x.deleted = at; await saveNote(x); }
+}
+export async function restorePage(n) {
+  const at = n.deleted;
+  for (const x of [n, ...inside(n.id).filter(x => x.deleted === at)]) { x.deleted = 0; await saveNote(x); }
+}
+export async function eraseTree(n) {
+  for (const x of [n, ...inside(n.id).filter(x => x.deleted === n.deleted)]) await erase(x.id);
+}
+export async function duplicate(n, title, parent = n.parent, seen = new Set()) {
+  seen.add(n.id);
+  const x = newNote({ ...structuredClone(n), id: uid(), title, parent, created: Date.now(), updated: Date.now(), day: '', pin: false, starter: false });
+  for (const [i, b] of x.blocks.entries()) {
+    const child = b.t === 'page' && live(b.n);
+    if (child && child.parent === n.id && !seen.has(child.id)) x.blocks[i] = { t: 'page', n: (await duplicate(child, child.title, x.id, seen)).id };
+  }
+  await saveNote(x);
+  return x;
+}
+async function foldersToPages(list) {
+  if (!list.length) return;
+  for (const f of list) {
+    if (!notes.has(f.id)) await saveNote(newNote({ id: f.id, title: f.name, icon: '📁' }));
+    for (const n of [...notes.values()]) if (n.folder === f.id && !n.parent && n.id !== f.id) {
+      await saveNote(Object.assign(n, { folder: '', parent: f.id }));
+      if (!n.deleted) await addLink(notes.get(f.id), n.id);
+    }
+  }
+  prefs.folders = [];
+  await savePrefs();
+}
+
+export const isBlank = n => !n.icon && !n.cover && !n.sticker && (!n.title.trim() || !!n.day) && !plain(n).trim() && n.blocks.every(b => TYPES.includes(b.t) || b.t === 'hr' || b.t === 'table');
 export const backlinks = id => alive().filter(n => n.id !== id && n.blocks.some(b => b.h?.includes(`data-note="${id}"`) || b.r?.some(r => r.some(c => c.includes(`data-note="${id}"`)))));
 
 // ---- Photos and recordings
@@ -136,6 +211,7 @@ export function clean(html) {
 
 // ---- Backup file
 const ID = /^[\w-]{1,64}$/;
+const ICON = /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]{0,10}$/u;
 const str = (x, max = 1e5) => typeof x === 'string' ? x.slice(0, max) : '';
 const id = x => ID.test(x) ? x : '';
 const num = x => Number.isFinite(x) ? x : 0;
@@ -161,14 +237,14 @@ export function fixNote(n) {
   return newNote({
     id: n.id, title: str(n.title, 500), blocks: blocks.length ? blocks : [{ t: 'text', h: '' }],
     cover: (kind === 'art' && ARTS.includes(ref)) || (kind === 'file' && id(ref)) ? cover : '',
-    sticker: STICKERS.includes(n.sticker) ? n.sticker : '', folder: id(n.folder), parent: id(n.parent), pin: !!n.pin,
+    sticker: STICKERS.includes(n.sticker) ? n.sticker : '', icon: ICON.test(n.icon) ? n.icon : '', font: FONTS.includes(n.font) ? n.font : '', folder: id(n.folder), parent: id(n.parent), pin: !!n.pin,
     day: /^\d{4}-\d\d-\d\d$/.test(n.day) ? n.day : '', starter: !!n.starter, created: num(n.created), updated: num(n.updated), deleted: num(n.deleted),
   });
 }
 const b64 = blob => new Promise((ok, no) => { const r = new FileReader; r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
 /** Sends the backup in pieces, so many photos do not need one huge string. */
 export async function backup(out) {
-  await out(`{"notti":1,"folders":${JSON.stringify(prefs.folders)},"notes":${JSON.stringify([...notes.values()])},"files":{`);
+  await out(`{"notti":1,"notes":${JSON.stringify([...notes.values()])},"files":{`);
   let first = true;
   for (const k of new Set([...notes.values()].flatMap(filesOf))) {
     const f = await getFile(k);
@@ -189,8 +265,6 @@ export async function restore(text) {
     const blob = new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] });
     await write('files', s => s.put(blob, k));
   }
-  for (const f of Array.isArray(d.folders) ? d.folders : []) if (id(f?.id) && !prefs.folders.some(x => x.id === f.id)) prefs.folders.push({ id: f.id, name: str(f.name, 60) });
-  await savePrefs();
   let n = 0;
   for (const raw of d.notes) {
     const x = fixNote(raw), mine = x && notes.get(x.id);
@@ -198,5 +272,6 @@ export async function restore(text) {
     await saveNote(x);
     n++;
   }
+  await foldersToPages((Array.isArray(d.folders) ? d.folders : []).filter(f => id(f?.id)).map(f => ({ id: f.id, name: str(f.name, 60) })));
   return n;
 }
