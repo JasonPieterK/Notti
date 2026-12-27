@@ -40,7 +40,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
-/** Shows the web app from the files inside the APK. Nothing comes from the internet. */
+/** Shows the web app from the files inside the APK. Only sync, after sign-in, uses the internet. */
 public class MainActivity extends Activity {
     // Android reserves this name for files inside an app, so it can never be a real website.
     private static final String HOST = "appassets.androidplatform.net", START = "https://" + HOST + "/index.html";

@@ -13,7 +13,7 @@ export const notes = new Map();
 export const FONTS = ['', 'serif', 'mono'];
 // `folders` is only read to turn the folders of version 0.1 into pages.
 export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, name: '', photo: '', space: '', spaceIcon: '', dates: 'auto', textSize: 'm', start: 'home', last: '', intro: false, tip: false, ob: null };
-export const events = { failed: () => {} };
+export const events = { failed: () => {}, saved: () => {} };
 /** A date the way the person chose in Settings. `utc` for plain days such as 2026-04-20. */
 export function dateText(ms, lang, utc = false) {
   const zone = utc ? { timeZone: 'UTC' } : {};
@@ -47,6 +47,9 @@ export async function load() {
   await foldersToPages(prefs.folders);
   dropUnusedFiles();
 }
+export const kvGet = k => req(db.transaction('kv').objectStore('kv').get(k));
+export const kvPut = (k, v) => write('kv', s => (v == null ? s.delete(k) : s.put(v, k)));
+export const putFile = (id, blob) => write('files', s => s.put(blob, id));
 export const savePrefs = () => write('kv', s => s.put({ ...prefs }, 'prefs')).catch(() => {});
 
 export function newNote(x = {}) {
@@ -64,6 +67,7 @@ export async function saveNote(n) {
       s.put(n, n.id);
     };
   });
+  events.saved();
 }
 
 // ---- Page history: the page as it was, at most one version for each 10 minutes of editing
@@ -264,7 +268,7 @@ export function showFiles(root) {
   });
 }
 const inVals = v => Object.values(v || {}).map(x => x?.f);
-const filesOf = n => [...(n.blocks || []).map(b => b.f), ...inVals(n.vals), ...(n.db?.templates || []).flatMap(x => [...inVals(x.vals), ...(x.blocks || []).map(b => b.f)]), n.cover?.startsWith('file:') && n.cover.slice(5)].filter(Boolean);
+export const filesOf = n => [...(n.blocks || []).map(b => b.f), ...inVals(n.vals), ...(n.db?.templates || []).flatMap(x => [...inVals(x.vals), ...(x.blocks || []).map(b => b.f)]), n.cover?.startsWith('file:') && n.cover.slice(5)].filter(Boolean);
 async function dropUnusedFiles() {
   const old = await req(db.transaction('history').objectStore('history').getAll());
   const used = new Set([prefs.photo, ...[...notes.values(), ...old].flatMap(filesOf)]);

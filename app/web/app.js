@@ -5,11 +5,13 @@ import { editor, shrink } from './editor.js';
 import { drawing } from './draw.js';
 import { databaseView, rowProps, chooseKind, makeDatabase, build } from './dbview.js';
 import { GROUPS, TEMPLATES, blocksOf } from './templates.js';
+import * as sync from './sync.js';
+import { accountHtml, accountClick } from './account.js';
 import { exportMarkdown, exportCsv, exportHtml, exportPdf, exportAll, importPick } from './export.js';
 
 const { esc, notes, prefs, titleOf } = st;
 const app = $('#app');
-let ed = null, leave = () => {}, homeScroll = 0;
+let ed = null, leave = () => {}, saveNow = () => {}, homeScroll = 0;
 
 // ---- Theme
 const night = matchMedia('(prefers-color-scheme: dark)');
@@ -41,7 +43,7 @@ addEventListener('popstate', e => {
 
 function render() {
   leave();
-  leave = () => {};
+  leave = saveNow = () => {};
   $('#print')?.remove();
   ed = null;
   const [page, id] = route();
@@ -198,12 +200,14 @@ function noteScreen(n) {
   };
   const hidden = () => { if (document.hidden) { ed?.flush(); save(); } };
   document.addEventListener('visibilitychange', hidden);
+  saveNow = save;
   leave = () => {
     removeEventListener('resize', size);
     document.removeEventListener('visibilitychange', hidden);
     ed.flush();
     save();
-    if (!n.deleted && st.isBlank(n) && !n.starter && !st.backlinks(n.id).length && !st.alive().some(x => x.parent === n.id || x.blocks.some(b => b.n === n.id))) st.erase(n.id).catch(() => {});
+    // Sync can have put a newer copy of this page in its place.
+    if (notes.get(n.id) === n && !n.deleted && st.isBlank(n) && !n.starter && !st.backlinks(n.id).length && !st.alive().some(x => x.parent === n.id || x.blocks.some(b => b.n === n.id))) st.erase(n.id).catch(() => {});
   };
   look(); extra();
   document.fonts.ready.then(() => title.isConnected && size());
@@ -418,7 +422,7 @@ function settingsScreen() {
   const face = prefs.photo ? `<img data-file="${esc(prefs.photo)}" alt="">` : ic('image', 22);
   const box = $('.scroll.plain.settings'), at = box?.scrollTop || 0;
   app.innerHTML = shell(`<div class="scroll plain settings"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('settings')}</h1></header>
-${part('account', `<div class="set who"><button class="face" data-s="photo" aria-label="${t('photoPick')}">${face}</button>${text('name', 'yourName')}</div>${prefs.photo ? `<button class="lnk" data-s="nophoto">${t('photoDrop')}</button>` : ''}<p class="lead">${t('account.d')}</p>`)}
+${part('account', `<div class="set who"><button class="face" data-s="photo" aria-label="${t('photoPick')}">${face}</button>${text('name', 'yourName')}</div>${prefs.photo ? `<button class="lnk" data-s="nophoto">${t('photoDrop')}</button>` : ''}<div class="acct">${accountHtml()}</div>`)}
 ${part('spaceH', `<div class="set who"><button class="face" data-s="spaceIcon" aria-label="${t('changeIcon')}">${spaceMark()}</button>${text('space', 'spaceName')}</div>`)}
 ${part('preferences', item('theme', select('theme', prefs.theme, ['system', 'light', 'dark'].map(x => [x, t(x)]))) + item('language', select('language', lang.now, [['en', 'English'], ['id', 'Indonesia']])) + item('textSize', select('textSize', prefs.textSize, ['s', 'm', 'l'].map(x => [x, t('size.' + x)]))) + item('startPage', select('startPage', prefs.start, ['home', 'last', 'today'].map(x => [x, t('start.' + x)]))) + item('weekStart', select('weekStart', String(prefs.week), [['0', t('sunday')], ['1', t('monday')]])) + item('dateStyle', select('dateStyle', prefs.dates, [['auto', t('system')], ['dmy', '31/12/2026'], ['mdy', '12/31/2026'], ['ymd', '2026-12-31']])))}
 <h2>${t('offline')}</h2><p class="lead">${t('offlineAll')} <span class="use2"></span></p>
@@ -443,6 +447,7 @@ ${part('danger', button('erase', 'trash', 'erase'))}<p class="lead">${t('licence
   const info = (title, lines) => layer(`<h1>${t(title)}</h1><ul class="info">${lines.map(k => `<li>${t(k)}</li>`).join('')}</ul>`);
   $('.scroll.settings').onclick = e => {
     const a = e.target.closest('[data-s]')?.dataset.s;
+    accountClick(a);
     if (a === 'photo') ownCover(c => { prefs.photo = c.slice(5); keep(); render(); });
     if (a === 'nophoto') { prefs.photo = ''; keep(); render(); }
     if (a === 'spaceIcon') pickIcon({ icon: prefs.spaceIcon }, x => { prefs.spaceIcon = x.icon; keep(); render(); });
@@ -454,7 +459,7 @@ ${part('danger', button('erase', 'trash', 'erase'))}<p class="lead">${t('licence
     if (a === 'exportAll') exportAll().catch(e => { console.error(e); toast(t('failed')); });
     if (a === 'restoreB') pickFile(window.Android ? '*/*' : '.json,application/json', async f => { try { const n = await st.restore(await f.text()); toast(n < 0 ? t('backupBad') : count('backupIn', n)); } catch (x) { console.error(x); toast(t('failed')); } });
     if (a === 'intro') { prefs.intro = false; prefs.ob = null; history.replaceState({ n: 0, i: 0 }, '', '#/'); render(); }
-    if (a === 'erase') confirmSheet(t('erase.q'), t('erase.w'), t('erase.y'), async () => { await st.eraseAll(); go('#/', true); toast(t('erased')); });
+    if (a === 'erase') confirmSheet(t('erase.q'), t('erase.w'), t('erase.y'), async () => { await sync.signOut(); await st.eraseAll(); go('#/', true); toast(t('erased')); });
   };
 }
 const langHtml = a => [['en', 'English'], ['id', 'Indonesia']].map(([k, v]) => `<button ${a} data-id="${k}" lang="${k}" aria-pressed="${lang.now === k}">${v}</button>`).join('');
@@ -529,12 +534,28 @@ function intro() {
   };
 }
 
+// ---- Sync
+sync.hooks.before = () => {
+  if ($('#layer').classList.contains('on')) return false; // not under an open sheet
+  ed?.flush();
+  saveNow();
+  return true;
+};
+sync.hooks.after = ids => {
+  const [page, id] = route();
+  if ($('#layer').classList.contains('on') || page === 'search' || page === 'settings' || !prefs.intro) return;
+  // Only draw again what can have changed, so the cursor stays where it is.
+  if (page !== 'n' || ids.includes(id) || ids.some(x => notes.get(x)?.parent === id)) render();
+};
+sync.hooks.changed = () => { const box = $('.acct'); if (box) box.innerHTML = accountHtml(); };
+
 // ---- Start
 st.events.failed = () => toast(t('noSave'));
 try {
   setLang(navigator.language.slice(0, 2));
   await st.load();
   if (prefs.lang) setLang(prefs.lang);
+  await sync.load();
   paint();
   const fresh = !location.hash; // a new start, not a reload of one screen
   history.replaceState({ n: 0, i: prefs.ob?.step }, '', location.hash || '#/');
