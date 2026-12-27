@@ -1,54 +1,46 @@
-// Two devices and a stand-in server. Run: node app/sync.test.mjs
-// The server's real access rules are tested by supabase/test.sh.
+// Two devices and the real sync server. Run: node app/sync.test.mjs   (PHP_IMAGE=php:7.2-cli to test on PHP 7.2)
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile, copyFile, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { spawn, execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { extname } from 'node:path';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const root = new URL('./web/', import.meta.url), shots = process.argv[2], API = 'https://test.supabase.co';
+const root = new URL('./web/', import.meta.url), shots = process.argv[2];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const server = createServer(async (q, r) => {
   const p = new URL(q.url, 'http://x').pathname.slice(1) || 'index.html';
-  try { const b = await readFile(new URL(p, root)); r.writeHead(200, { 'content-type': types[extname(p)] }).end(b); } catch { r.writeHead(404).end(); }
+  try { let b = await readFile(new URL(p, root)); if (p === 'index.html') b = String(b).replace('https://replace-me.invalid', API); r.writeHead(200, { 'content-type': types[extname(p)] }).end(b); } catch { r.writeHead(404).end(); }
 }).listen(0);
 const url = `http://localhost:${server.address().port}/`;
 
-let seq = 0, vaultRow;
-const items = new Map(), files = new Map(), sent = [];
-async function fake(route) {
-  const q = route.request(), u = new URL(q.url()), path = u.pathname, method = q.method();
-  const reply = (body, status = 200) => route.fulfill({ status, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, contentType: 'application/json', body: Buffer.isBuffer(body) ? body : JSON.stringify(body ?? null) });
-  if (method === 'OPTIONS') return reply();
-  const raw = q.postDataBuffer(); sent.push(raw?.toString('latin1') || '');
-  const json = () => q.postDataJSON();
-  if (path === '/auth/v1/otp') return reply({});
-  if (path === '/auth/v1/verify') return json().token === '123456' ? reply({ access_token: 'a', refresh_token: 'r', expires_in: 3600, user: { id: 'u1', email: json().email } }) : reply({}, 403);
-  if (path === '/auth/v1/logout') return reply({});
-  if (path === '/rest/v1/vaults') {
-    if (method === 'GET') return reply(vaultRow ? [vaultRow] : []);
-    vaultRow = method === 'POST' ? json() : undefined; return reply(null, 201);
-  }
-  if (path === '/rest/v1/items' && method === 'GET') return reply([...items.values()].filter(x => x.seq > +u.searchParams.get('seq').slice(3)).sort((a, b) => a.seq - b.seq).slice(0, 200));
-  if (path === '/rest/v1/items') { items.clear(); return reply(); }
-  if (path === '/rest/v1/rpc/push_item') {
-    const { item_id: id, body: data, gone: deleted, base } = json(), old = items.get(id);
-    if (base === 0 ? old : old?.seq !== base) return reply(null);
-    items.set(id, { id, data, deleted, seq: ++seq }); return reply(seq);
-  }
-  if (path === '/storage/v1/object/list/vault') return reply([...files.keys()].map(k => ({ name: k.split('/').pop() })));
-  if (path === '/storage/v1/object/vault' && method === 'DELETE') { files.clear(); return reply([]); }
-  if (path.startsWith('/storage/v1/object/authenticated/vault/')) { const f = files.get(path.slice('/storage/v1/object/authenticated/vault/'.length)); return f ? reply(f) : reply({}, 404); }
-  if (path.startsWith('/storage/v1/object/vault/')) { files.set(path.slice('/storage/v1/object/vault/'.length), raw); return reply({}); }
-  problems.push(`unknown request ${method} ${path}`); return reply({}, 404);
-}
+// The real server code, in a folder of its own, with emails written to a file instead of sent.
+const box = await mkdtemp(join(tmpdir(), 'notti-'));
+await copyFile(new URL('../server/index.php', import.meta.url), join(box, 'index.php'));
+await writeFile(join(box, 'config.php'), "<?php return ['data' => __DIR__ . '/data'];");
+const PHP = process.env.PHP_IMAGE; // such as php:7.2-cli, to test with Docker
+const port = await new Promise(ok => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+const args = ['-d', `sendmail_path=cat >> ${PHP ? '/srv' : box}/mail.txt`, '-S', `127.0.0.1:${port}`, `${PHP ? '/srv' : box}/index.php`];
+const name = `notti-test-${port}`;
+const php = PHP ? spawn('docker', ['run', '--rm', '--name', name, '--network', 'host', '-v', `${box}:/srv`, PHP, 'php', ...args], { stdio: 'ignore' }) : spawn('php', args, { stdio: 'ignore' });
+const API = `http://127.0.0.1:${port}`;
+for (let i = 0; ; i++) { try { await fetch(API); break; } catch (e) { if (i > 100) throw e; await new Promise(ok => setTimeout(ok, 100)); } }
+const sql = q => { const db = new DatabaseSync(join(box, 'data/notti.db'), { readOnly: true }); try { return db.prepare(q).all(); } finally { db.close(); } };
+const count = table => sql(`SELECT COUNT(*) AS n FROM ${table}`)[0].n;
+const stored = async () => (await Promise.all((await readdir(join(box, 'data'), { recursive: true, withFileTypes: true })).filter(f => f.isFile()).map(f => readFile(join(f.parentPath, f.name), 'latin1')))).join('\n');
+const uploads = async () => (await readdir(join(box, 'data/files'), { recursive: true, withFileTypes: true })).filter(f => f.isFile()).length;
+const code = async () => (await readFile(join(box, 'mail.txt'), 'utf8')).match(/code is (\d{6})/g).at(-1).slice(-6);
+const sent = [];
 
 const browser = await chromium.launch(), problems = [];
 async function device() {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, locale: 'en-US' });
   ctx.setDefaultTimeout(8000);
-  await ctx.route('**/config.js', r => r.fulfill({ contentType: 'text/javascript', body: `export const SERVER = '${API}', KEY = 'public';` }));
-  await ctx.route(`${API}/**`, fake);
+  await ctx.route('**/config.js', r => r.fulfill({ contentType: 'text/javascript', body: `export const SERVER = '${API}';` }));
+  ctx.on('request', q => sent.push(q.postDataBuffer()?.toString('latin1') || ''));
   const p = await ctx.newPage();
   p.on('pageerror', e => problems.push(e.stack));
   await p.goto(url);
@@ -62,7 +54,7 @@ const settings = async p => { await p.goto(`${url}#/settings`); };
 async function signIn(p) {
   await settings(p); await tap(p, 'Sign in to sync');
   await field(p, 'Email', 'a@example.com'); await tap(p, 'Send code');
-  await field(p, 'Code', '123456'); await tap(p, 'Continue');
+  await p.locator('#layer').getByLabel('Code', { exact: true }).waitFor(); await field(p, 'Code', await code()); await tap(p, 'Continue');
 }
 const synced = async p => { await settings(p); await tap(p, 'Sync now'); await p.getByText(/Last synced/).waitFor(); await p.waitForTimeout(400); };
 const read = p => p.evaluate(async () => {
@@ -91,10 +83,10 @@ try {
     assert.match(recovery, /^([2-9A-Z]{4}-){5}[2-9A-Z]{4}$/);
     await tap(a, 'I saved it');
     await a.getByText(/Last synced/).waitFor(); await shot(a, 's4-on');
-    assert.equal(items.size, 1); assert.equal(files.size, 1);
+    assert.equal(count('items'), 1); assert.equal(await uploads(), 1);
   });
   await step('nothing readable reaches the server', async () => {
-    const all = sent.join('\n') + [...files.values()].join('') + JSON.stringify([...items.values(), vaultRow]);
+    const all = sent.join('\n') + await stored();
     for (const word of ['Secret plan', 'meet at noon', 'PHOTOBYTES', 'image/webp', 'correct horse 42', recovery.replaceAll('-', '')]) assert.ok(!all.includes(word), word);
   });
   await step('second device: wrong password refused, recovery key opens', async () => {
@@ -148,13 +140,13 @@ try {
   await step('delete synced data empties the server; the other device stops', async () => {
     await settings(a); await tap(a, 'Delete synced data'); await a.locator('#layer').getByRole('button', { name: 'Delete synced data', exact: true }).click();
     await a.getByRole('button', { name: 'Sign in to sync' }).waitFor();
-    assert.equal(items.size, 0); assert.equal(files.size, 0); assert.equal(vaultRow, undefined);
+    assert.equal(count('items'), 0); assert.equal(await uploads(), 0); assert.equal(count('vaults'), 0);
     assert.ok((await read(a)).length >= 3);
     // The other device notices and signs out; it does not upload again.
     await write(b, { id: 'n5', title: 'After the wipe' });
     await settings(b); await b.evaluate(async () => (await import('./sync.js')).run());
     await b.getByRole('button', { name: 'Sign in to sync' }).waitFor();
-    assert.equal(items.size, 0); assert.ok((await read(b)).length >= 4);
+    assert.equal(count('items'), 0); assert.ok((await read(b)).length >= 4);
   });
   await step('sign out keeps pages', async () => {
     const c = await device(); await write(c, { id: 'n6', title: 'Mine' }); await signIn(c);
@@ -164,6 +156,51 @@ try {
     await c.getByRole('button', { name: 'Sign in to sync' }).waitFor();
     assert.ok((await read(c)).some(n => n.id === 'n6'));
   });
+  await step('server rules: codes, other people, paths, size', async () => {
+    const api = async (path, { token, json, raw, method = 'POST', headers = {} } = {}) => {
+      const r = await fetch(API + path, { method, headers: { ...(token && { authorization: `Bearer ${token}` }), ...headers }, body: raw ?? (json && JSON.stringify(json)) });
+      const bytes = Buffer.from(await r.arrayBuffer());
+      return { status: r.status, body: r.headers.get('content-type') === 'application/json' && bytes.length ? JSON.parse(bytes) : bytes };
+    };
+    const ask = email => api('/auth/v1/otp', { json: { email } });
+    const signIn = async email => { await ask(email); return (await api('/auth/v1/verify', { json: { email, token: await code() } })).body; };
+    await ask('c@example.com');
+    const right = await code(), wrong = right === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) assert.equal((await api('/auth/v1/verify', { json: { email: 'c@example.com', token: wrong } })).status, 403);
+    assert.equal((await api('/auth/v1/verify', { json: { email: 'c@example.com', token: right } })).status, 403, 'no more tries after five');
+    for (let i = 0; i < 4; i++) assert.equal((await ask('c@example.com')).status, 200);
+    assert.equal((await ask('c@example.com')).status, 429, 'too many emails');
+    assert.equal((await ask('a@example.com\r\nBcc: x@example.com')).status, 400);
+    const one = await signIn('one@example.com'), two = await signIn('two@example.com');
+    const as = (who, path, more) => api(path, { token: who.access_token, ...more });
+    const push = (who, body, base) => as(who, '/rest/v1/rpc/push_item', { json: { item_id: 'p1', body, gone: false, base } });
+    const seq = (await push(one, 'first', 0)).body;
+    assert.ok(seq > 0);
+    assert.equal((await push(one, 'again', 0)).body, null);
+    assert.equal((await push(one, 'stale', seq - 1)).body, null);
+    assert.ok((await push(one, 'second', seq)).body > seq);
+    assert.deepEqual((await as(two, '/rest/v1/items?seq=gt.0', { method: 'GET' })).body, []);
+    await as(two, `/rest/v1/items?user_id=eq.${one.user.id}`, { method: 'DELETE' });
+    assert.equal((await as(one, '/rest/v1/items?seq=gt.0', { method: 'GET' })).body[0].data, 'second');
+    const file = `/storage/v1/object/vault/${one.user.id}/f9`;
+    assert.equal((await as(one, file, { raw: 'sealed' })).status, 200);
+    assert.equal((await as(one, file, { raw: 'other' })).status, 409);
+    assert.equal(String((await as(one, `/storage/v1/object/authenticated/vault/${one.user.id}/f9`, { method: 'GET' })).body), 'sealed');
+    assert.equal((await as(two, `/storage/v1/object/authenticated/vault/${one.user.id}/f9`, { method: 'GET' })).status, 403);
+    assert.equal((await as(two, file, { raw: 'x' })).status, 403);
+    assert.equal((await as(two, '/storage/v1/object/vault', { method: 'DELETE', json: { prefixes: [`${one.user.id}/f9`] } })).status, 403);
+    assert.equal((await as(two, '/storage/v1/object/vault', { method: 'DELETE', json: { prefixes: [`${two.user.id}/../${one.user.id}/f9`] } })).status, 400);
+    for (const bad of ['..', '.htaccess', '%2e%2e/x']) assert.notEqual((await as(one, `/storage/v1/object/vault/${one.user.id}/${bad}`, { raw: 'x' })).status, 200, bad);
+    assert.equal((await api('/rest/v1/items?seq=gt.0', { method: 'GET' })).status, 401);
+    assert.equal((await as(one, '/auth/v1/logout')).status, 200);
+    assert.equal((await as(one, '/rest/v1/items?seq=gt.0', { method: 'GET' })).status, 401);
+    assert.equal((await api('/auth/v1/token', { json: { refresh_token: two.refresh_token } })).status, 200);
+  });
   assert.deepEqual(problems, []);
   console.log('sync ok');
-} finally { await browser.close(); server.close(); }
+} finally {
+  await browser.close(); server.close(); server.closeAllConnections();
+  if (PHP) execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' });
+  php.kill();
+  await rm(box, { recursive: true, force: true });
+}

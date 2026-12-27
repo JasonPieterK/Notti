@@ -10,7 +10,7 @@ export function accountHtml() {
   if (!s.email) return `<button class="cta wide" data-s="signin">${t('sync.signIn')}</button><p class="lead">${t('sync.d')}</p>`;
   if (!s.unlocked) return `<p class="lead">${esc(s.email)}</p><button class="cta wide" data-s="signin">${t('sync.finish')}</button>${btn('signout', 'sync.signOut')}`;
   const state = s.busy ? t('sync.busy') : s.error ? t('sync.error') : s.at ? t('sync.at', { t: when(s.at) }) : t('sync.waiting');
-  return `<p class="lead">${esc(s.email)}<br><span class="sync-state" role="status">${esc(state)}</span></p>${btn('syncnow', 'sync.now')}${btn('signout', 'sync.signOut')}${btn('wipe', 'sync.wipe', 'data-bad')}`;
+  return `<p class="lead">${esc(s.email)}<br><span class="sync-state" role="status">${esc(state)}${s.big ? `<br>${t('sync.big')}` : ''}</span></p>${btn('syncnow', 'sync.now')}${btn('signout', 'sync.signOut')}${btn('wipe', 'sync.wipe', 'data-bad')}`;
 }
 export function accountClick(a) {
   if (a === 'signin') sync.status.email ? vaultStep() : emailStep();

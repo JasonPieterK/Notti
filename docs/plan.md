@@ -32,7 +32,7 @@ New goal: an open-source app with Notion's features and layout. The first app (e
 4. Organising: template gallery, page history, import, export (done, 0.5.0; no Word or Evernote import yet)
 4b. Black and white look, Notion-style settings and page menu, more sub-page tools (done, 0.6.0)
 5. Online: sign-in, sync, encryption, share, publish, comments, members, inbox, notifications, editing together
-   - 5a sign-in, sync, encryption (built, 0.7.0; needs a server, see sync.md)
+   - 5a sign-in, sync, encryption (built, 0.7.0; needs your server set up, see sync.md)
    - 5b share and publish · 5c people · 5d editing together
 
 Launch comes after stage 5.

@@ -1,0 +1,11 @@
+# Send every request to index.php, keep the sign-in header, allow files up to 50 MB.
+Options -Indexes
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [L]
+</IfModule>
+<Files "config.php">
+Require all denied
+</Files>

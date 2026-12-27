@@ -1,10 +1,10 @@
 // Sign-in and sync with the server in config.js. Pages and files are encrypted before they leave the device.
-import { SERVER, KEY } from './config.js';
+import { SERVER } from './config.js';
 import * as st from './store.js';
 import * as C from './crypto.js';
 
-export const ready = !SERVER.startsWith('REPLACE_ME') && !KEY.startsWith('REPLACE_ME');
-export const status = { email: '', user: '', unlocked: false, busy: false, error: false, at: 0 };
+export const ready = !SERVER.includes('replace-me');
+export const status = { email: '', user: '', unlocked: false, busy: false, error: false, big: false, at: 0 };
 /** before(): save what is on screen; false means "not now". after(ids): pages changed. changed(): status changed. */
 export const hooks = { before: () => true, after: () => {}, changed: () => {} };
 let session = null, key = null, state = null, running = null, again = false, timer;
@@ -31,7 +31,7 @@ function soon(ms) { clearTimeout(timer); timer = setTimeout(run, ms); }
 async function send(path, { method = 'GET', json, bytes, token } = {}) {
   const r = await fetch(SERVER + path, {
     method, cache: 'no-store',
-    headers: { apikey: KEY, ...(token && { authorization: `Bearer ${token}` }), ...(json && { 'content-type': 'application/json' }), ...(bytes && { 'content-type': 'application/octet-stream' }) },
+    headers: { ...(token && { authorization: `Bearer ${token}` }), ...(json && { 'content-type': 'application/json' }), ...(bytes && { 'content-type': 'application/octet-stream' }) },
     body: bytes || (json && JSON.stringify(json)),
   });
   if (r.ok) return r;
@@ -78,7 +78,7 @@ export async function signOut() {
   session = key = state = null;
   clearTimeout(timer);
   await Promise.all(['session', 'vaultKey', 'sync'].map(k => st.kvPut(k, null)));
-  status.at = 0; status.error = false;
+  status.at = 0; status.error = status.big = false;
   show();
   if (token) send('/auth/v1/logout?scope=local', { method: 'POST', token }).catch(() => {});
 }
@@ -126,7 +126,8 @@ async function cycle() {
       try { const note = await C.openJson(key, r.data, r.id); rows.push({ id: r.id, seq: r.seq, note }); } catch { console.warn('sync: cannot open', r.id); }
       seq = r.seq;
     }
-    if (page.length < 200) { if (page.length) rows.push({ upTo: seq }); break; }
+    // The server may send fewer than asked, so only an empty answer is the end.
+    if (!page.length) { if (seq > mine.seq) rows.push({ upTo: seq }); break; }
   }
   if (state !== mine) return;
   if (rows.length) {
@@ -196,7 +197,11 @@ async function upload(mine, id) {
   const all = new Uint8Array(1 + inner.length + bytes.length);
   all[0] = inner.length; all.set(inner, 1); all.set(bytes, 1 + inner.length);
   try { await call(`/storage/v1/object/vault/${path(id)}`, { method: 'POST', bytes: await C.seal(key, all, id) }); }
-  catch (e) { if (e.status !== 409 && !/exists|duplicate/i.test(e.body)) throw e; }
+  catch (e) {
+    // Too big for the server: the page still syncs, and Settings says so.
+    if (e.status === 413) return void (status.big = true);
+    if (e.status !== 409) throw e;
+  }
   mine.files[id] = 1;
 }
 /** Gets the files that pages here point to but this device does not have. */
