@@ -8,5 +8,6 @@ Status: design. There is no app code yet.
 - `design/mockups/`: app screens
 - `design/source/`: code that draws the screens. Run `npm install`, then `npm run build`
 - `docs/plan.md`: decisions and build order
+- `docs/onboarding.md`: what a new user sees first
 
 ![Home screen](design/mockups/2-home-desktop.png)
