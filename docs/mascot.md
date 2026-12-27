@@ -1,6 +1,6 @@
 # Mascot plan
 
-Status: draft, waiting for approval. Nothing is drawn or animated yet.
+Status: mockup made (`design/mascot.html`), waiting for approval. Not in the app yet. Colours are now black and white, not yellow.
 
 The logo symbol becomes a small paper animal. Its name is Notti, the same as the app. It is not a real species, so people can see the animal they like.
 
@@ -44,7 +44,7 @@ It never appears while the user writes, draws or records. It never talks, asks f
 ## Rules
 
 - No mouth, arms or legs are added. The eyes and the body do all the work.
-- Colours: yellow body with Ink eyes on Paper, or Ink body with yellow eyes on Yellow.
+- Colours: black body with white eyes on white, and the reverse in dark mode.
 - If the phone is set to "remove animations", the mascot stays still and only changes its eyes.
 - It is decoration for screen readers. The text next to it says the same thing.
 - It is made with SVG and CSS. No animation library, and it does not move when it is off the screen.
