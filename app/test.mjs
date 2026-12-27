@@ -232,6 +232,77 @@ try {
     assert.ok(Object.values(file.files).some(v => v.startsWith('data:application/octet-stream;')));
     assert.ok(!Object.values(file.files).some(v => v.startsWith('data:text/')));
   });
+  const db = p.locator('.dbpage, .b[data-t=db]').first();
+  const view = name => db.getByRole('tab', { name, exact: true }).click();
+  const names = () => db.locator('.dt .rn span').allInnerTexts();
+  const cell = (row, prop) => db.locator('.dt tbody tr', { has: p.locator('.rn', { hasText: row }) }).getByRole('button', { name: new RegExp(`^${prop}:`) });
+  const addRow = async title => { await db.locator('.vbar .nw').click(); await p.locator('.props .pr_').first().waitFor(); await p.locator('.title').fill(title); await p.waitForTimeout(400); await back(); await db.locator('.vbar').waitFor(); };
+  await step('database: table, rows, properties', async () => {
+    await p.setViewportSize({ width: 390, height: 800 }); await p.goto(url + '#/'); await p.reload(); await make(); await tap('Database'); await sheet('Tasks');
+    await db.locator('.dt').waitFor(); assert.equal(await p.locator('.title').inputValue(), 'Tasks');
+    await addRow('Write plan'); await addRow('Buy milk');
+    assert.deepEqual(await names(), ['Write plan', 'Buy milk']);
+    await db.locator('tbody .tag', { hasText: 'Not started' }).first().waitFor();
+    await cell('Write plan', 'Status').click(); await sheet('Done');
+    await cell('Buy milk', 'Priority').click(); await sheet('High'); await db.locator('.tag', { hasText: 'High' }).waitFor();
+    await db.locator('[data-d=addProp]').click(); await p.locator('.sheet .field').fill('Price'); await sheet('Number');
+    await cell('Write plan', 'Price').click(); await p.locator('.sheet .field').fill('5'); await tap('Save');
+    await cell('Buy milk', 'Price').click(); await p.locator('.sheet .field').fill('20'); await tap('Save');
+    await db.locator('tfoot [data-d=calc]').last().click(); await sheet('Sum');
+    await db.locator('tfoot', { hasText: '25' }).waitFor();
+    await db.locator('[data-d=addProp]').click(); await p.locator('.sheet .field').fill('Double'); await sheet('Formula');
+    await p.locator('.sheet .field').fill('prop("Price") *'); await tap('Save'); await p.getByText('Check what you typed.').waitFor();
+    await p.locator('.sheet .field').fill('prop("Price") * 2'); await tap('Save');
+    await db.locator('.dt', { hasText: '40' }).waitFor();
+    // A change of type and back loses no value.
+    for (const kind of ['Checkbox', 'Number']) { await db.locator('th', { hasText: 'Price' }).locator('button').click(); await p.locator('.sheet .row', { hasText: 'Type:' }).click(); await sheet(kind); await p.waitForTimeout(150); }
+    await cell('Buy milk', 'Price').filter({ hasText: '20' }).waitFor();
+    await shot('40-table');
+  });
+  await step('database: sort, filter, search, views', async () => {
+    await db.locator('th', { hasText: 'Price' }).locator('button').click(); await sheet('Sort descending');
+    await p.waitForTimeout(150); assert.deepEqual(await names(), ['Buy milk', 'Write plan']);
+    await tap('Filter'); await p.locator('.sheet [data-l=more]').click();
+    await p.locator('.frow select[name=p]').selectOption({ label: 'Price' }); await p.locator('.frow select[name=op]').selectOption('gt'); await p.locator('.frow input[name=v]').fill('10'); await p.locator('.frow input[name=v]').blur();
+    await tap('Close'); await p.waitForTimeout(150); assert.deepEqual(await names(), ['Buy milk']);
+    await tap('Filter'); await p.locator('.frow [data-l=drop]').click(); await tap('Close'); await p.waitForTimeout(150);
+    await db.locator('[data-d=find]').click(); await db.locator('.vq').fill('plan'); assert.deepEqual(await names(), ['Write plan']); await db.locator('[data-d=find]').click();
+    await view('Board'); await db.locator('.bv section', { hasText: 'Done' }).locator('.rcard', { hasText: 'Write plan' }).waitFor(); await shot('41-board');
+    await db.locator('.bv section', { hasText: 'In progress' }).locator('.add').click(); await p.locator('.props').waitFor(); await p.locator('.title').fill('Call Ana');
+    await p.locator('.pv_', { hasText: 'In progress' }).waitFor();
+    await p.locator('.pv_[aria-label^="Due date"]').click(); await p.locator('.sheet [name=s]').fill(new Date().toISOString().slice(0, 10)); await tap('Save'); await p.waitForTimeout(400); await shot('42-row');
+    await back(); await view('Calendar'); await db.locator('.day .ev', { hasText: 'Call Ana' }).waitFor(); await shot('43-calendar');
+    await db.locator('[data-d=addView]').click(); await sheet('Timeline'); await db.locator('.bar_', { hasText: 'Call Ana' }).first().waitFor(); await shot('44-timeline');
+    await db.locator('[data-d=addView]').click(); await sheet('List'); assert.equal(await db.locator('.lv li').count(), 3);
+    await db.locator('[data-d=addView]').click(); await sheet('Gallery'); assert.equal(await db.locator('.rcard').count(), 3); await shot('45-gallery');
+  });
+  await step('database: templates, inline, relation and rollup, saved', async () => {
+    await view('Table'); await db.locator('.rn', { hasText: 'Buy milk' }).click(); await p.locator('.props').waitFor(); await tap('More'); await sheet('Save as template'); await p.getByText('Template saved').waitFor(); await back();
+    await db.locator('[data-d=tpl]').click(); await p.locator('.sheet [data-l=use]').click(); await p.locator('.props').waitFor(); assert.equal(await p.locator('.title').inputValue(), 'Buy milk'); await p.locator('.pv_', { hasText: 'High' }).waitFor(); await back();
+    await p.reload(); await db.locator('.dt').waitFor(); assert.equal((await names()).length, 4);
+    await home(); assert.ok(!(await rows()).includes('Call Ana'), 'rows stay out of the page tree');
+    await make(); await type('Trip'); await enter(); await slash('database', 'Database'); await sheet('Empty table'); await db.locator('.dt').waitFor();
+    await addRow('Hotel'); assert.deepEqual(await names(), ['Hotel']);
+    await db.locator('[data-d=addProp]').click(); await p.locator('.sheet .field').fill('Jobs'); await sheet('Relation'); await sheet('Tasks');
+    await cell('Hotel', 'Jobs').click(); await sheet('Write plan'); await p.locator('.sheet .row', { hasText: 'Buy milk' }).first().click(); await tap('Close'); await p.waitForTimeout(150);
+    await db.locator('[data-d=addProp]').click(); await p.locator('.sheet .field').fill('Cost'); await sheet('Rollup');
+    await p.locator('.sheet [name=of]').selectOption({ label: 'Price' }); await p.locator('.sheet [name=fn]').selectOption('sum'); await tap('Save');
+    await db.locator('tbody', { hasText: '25' }).waitFor(); await shot('46-inline');
+    await p.waitForTimeout(400); await p.reload(); await db.locator('tbody', { hasText: '25' }).waitFor();
+    await tap('More'); await sheet('Duplicate'); await p.waitForFunction(() => document.querySelector('.title')?.value === 'Trip (copy)'); await db.locator('.rn', { hasText: 'Hotel' }).waitFor();
+  });
+  await step('database: backup keeps it, bad backup parts are dropped', async () => {
+    await home(); await settings(); await p.getByLabel('Week starts on').selectOption('1');
+    const [d] = await Promise.all([p.waitForEvent('download'), p.getByText('Save a backup', { exact: true }).click()]); const file = JSON.parse(await readFile(await d.path()));
+    const tasks = file.notes.find(n => n.db && n.title === 'Tasks' && !n.deleted);
+    assert.ok(tasks.db.props.length > 3 && tasks.db.templates.length === 1);
+    file.notes.push({ id: 'evildb', title: 'Evil', updated: 1, blocks: [], db: { props: [{ id: 'constructor', name: 'x', type: 'text' }, { id: 'p1', name: '<img src=x onerror=alert(1)>', type: 'select', options: [{ id: 'o1', name: '<b>', colour: '"><script>' }] }], views: [{ id: 'v1', name: '<img src=x onerror=alert(1)>', type: 'table', sort: [{ p: '"><' }], calc: { p1: 'nope' } }] } });
+    file.notes.push({ id: 'evilrow', title: 'row', parent: 'evildb', updated: 1, blocks: [], vals: { p1: 'o1', other: { f: '"><' } } });
+    await p.goBack(); await home(); await settings(); const c = p.waitForEvent('filechooser'); await p.getByText('Restore a backup', { exact: true }).click();
+    await (await c).setFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+    await p.getByText(/restored/).waitFor(); await p.goto(url + '#/n/evildb'); await p.reload(); await p.locator('.dbpage .rn', { hasText: 'row' }).waitFor();
+    assert.equal(await p.locator('.dbpage th').count(), 3); assert.equal(await p.locator('.dbpage img, .dbpage script').count(), 0);
+  });
   await step('dark theme', async () => {
     await home(); await settings(); await p.getByLabel('Theme').selectOption('dark'); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('20-dark-settings');
     await home(); await shot('21-dark-home'); await p.locator('.phone .tr a').first().click(); await shot('22-dark-page'); await tap('More'); await shot('23-dark-actions');

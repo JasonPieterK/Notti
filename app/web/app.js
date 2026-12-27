@@ -3,6 +3,7 @@ import * as st from './store.js';
 import { $, ic, layer, shut, closedByBack, toast, row, confirmSheet, localDay, when, pickFile } from './ui.js';
 import { editor, shrink } from './editor.js';
 import { drawing } from './draw.js';
+import { databaseView, rowProps, chooseKind, makeDatabase } from './dbview.js';
 
 const { esc, notes, prefs, titleOf } = st;
 const app = $('#app');
@@ -78,6 +79,7 @@ function today() {
 function create(x = {}) {
   ed?.flush();
   const n = st.newNote(x), parent = st.live(n.parent);
+  if (parent?.db) n.vals = {};
   if (prefs.tip) { prefs.tip = false; st.savePrefs(); }
   notes.set(n.id, n); // a page on its own is saved after the first change
   if (parent) {
@@ -91,12 +93,12 @@ function create(x = {}) {
 }
 
 // ---- Parts of Home. Wide screens show them beside every page.
-const pageIcon = n => n.icon ? `<i class="emo">${esc(n.icon)}</i>` : ic(st.isBlank(n) ? 'file' : 'file-text', 21);
+const pageIcon = n => n.icon ? `<i class="emo">${esc(n.icon)}</i>` : ic(n.db ? 'table' : st.isBlank(n) ? 'file' : 'file-text', 21);
 const listed = () => st.alive().filter(n => !st.isBlank(n) || n.starter || st.parentOf(n));
 const tabs = () => `<header class="top"><button class="space" data-a="space" aria-label="${t('workspace')}"><img src="logo/symbol-yellow.svg" alt=""></button>${[['home', 'house', ''], ['inbox', 'tray', 'inbox']].map(([a, i, p]) => { const on = (route()[0] || '') === p; return btn(a, on ? i + '-fill' : i, t(a), 'tab', 23, on ? 'aria-current="page"' : ''); }).join('')}</header>`;
 function treeRow(n, seen) {
   const open = prefs.open.includes(n.id) && !seen.has(n.id), name = titleOf(n), here = route()[0] === 'n' && route()[1] === n.id;
-  const kids = open ? st.childrenOf(n.id) : [];
+  const kids = open && !n.db ? st.childrenOf(n.id) : []; // rows show in their database, not in the tree
   return `<li><div class="tr" ${here ? 'aria-current="page"' : ''}>${btn('toggle', open ? 'caret-down' : 'caret-right', t('expand', { t: name }), 'tg', 17, `data-id="${n.id}" aria-expanded="${open}"`)}<a href="#/n/${n.id}">${pageIcon(n)}<span>${esc(name)}</span></a>${btn('pageMenu', 'dots-three', t('pageOptions', { t: name }), '', 21, `data-id="${n.id}"`)}${btn('sub', 'plus', t('addInside', { t: name }), '', 19, `data-id="${n.id}"`)}</div>${open ? kids.length ? `<ul>${kids.map(x => treeRow(x, new Set([...seen, n.id]))).join('')}</ul>` : `<p class="nokid">${t('noInside')}</p>` : ''}</li>`;
 }
 function section(key, inner, extra = '') {
@@ -138,8 +140,9 @@ function card(n) {
 // ---- One page
 const crumbs = n => { const out = []; for (let p = st.parentOf(n); p; p = st.parentOf(p)) out.unshift(p); return out; };
 function noteScreen(n) {
-  app.innerHTML = shell(`<div class="note"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>
-<div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div><div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div><div class="use"></div></article></div>
+  const isDb = !!n.db, isRow = !!st.live(n.parent)?.db;
+  app.innerHTML = shell(`<div class="note ${isDb ? 'isdb' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>
+<div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div>${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div><div class="use"></div></article></div>
 <div class="bar" role="toolbar" aria-label="${t('add')}"></div></div>`);
   const title = $('.title'), size = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
   let timer, dirty = false;
@@ -149,7 +152,7 @@ function noteScreen(n) {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
     $('.crumb').innerHTML = `<b>${esc(titleOf(n))}</b><small>${parent ? esc(titleOf(parent)) : ic('lock-simple', 13) + t('private')}</small>`;
     $('.meta').innerHTML = tags.map(x => `<a href="#/search/${encodeURIComponent(x)}">#${esc(x)}</a>`).join('') + (links.length ? `<button data-n="links">${ic('link', 17)}${count('linked', links.length)}</button>` : '');
-    $('.use').innerHTML = n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="chips">${topics.map(x => `<button data-n="use" data-id="${x}">${t(x)}</button>`).join('')}</div>`;
+    $('.use').innerHTML = isDb || isRow || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="chips">${topics.map(x => `<button data-n="use" data-id="${x}">${t(x)}</button>`).join('')}<button data-n="db">${t('db')}</button></div>`;
   }
   function look() {
     const c = $('.cov');
@@ -164,7 +167,11 @@ function noteScreen(n) {
     size();
   }
   const change = x => { Object.assign(n, x); look(); touch(); };
-  ed = editor($('.body'), $('.bar'), n, { changed: b => { n.blocks = b; touch(); }, go, pickEmoji: (now, set) => pickIcon({ icon: now }, x => set(x.icon)) });
+  const database = (box, id, inline = true) => databaseView(box, id, { go, inline, prefs });
+  // A database page shows its views instead of a writing area.
+  ed = isDb ? { flush() {}, focus() {}, load() {} } : editor($('.body'), $('.bar'), n, { changed: b => { n.blocks = b; touch(); }, go, pickEmoji: (now, set) => pickIcon({ icon: now }, x => set(x.icon)), database });
+  if (isDb) database($('.dbpage'), n.id, false);
+  if (isRow) rowProps($('.props'), n.id);
   title.oninput = () => { n.title = title.value.replace(/\n/g, ' '); size(); touch(); };
   title.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ed.focus(); } };
   $('.note').onclick = e => {
@@ -174,6 +181,7 @@ function noteScreen(n) {
     if (a === 'icon') pickIcon(n, change);
     if (a === 'path') showPath(n);
     if (a === 'links') layer(`<h1>${count('linked', st.backlinks(n.id).length)}</h1>${st.backlinks(n.id).map(x => row('open', 'file-text', titleOf(x), `data-id="${x.id}"`)).join('')}`, { act: { open: x => shut(() => go('#/n/' + x.dataset.id)) } });
+    if (a === 'db') chooseKind(kind => { makeDatabase(n, kind); render(); });
     if (a === 'use') { const x = template(b.dataset.id); n.title = title.value = x.title; size(); ed.load(x.blocks); touch(); }
   };
   const hidden = () => { if (document.hidden) { ed?.flush(); save(); } };
@@ -201,7 +209,7 @@ function noteMenu(n, changed) {
   // From Home there is no open editor, so save and draw the screen again.
   const apply = x => { if (changed) return changed(x); Object.assign(n, x); st.saveNote(n).then(render, () => {}); };
   const fonts = `<div class="fonts" role="radiogroup">${st.FONTS.map(f => `<button data-l="font" data-id="${f}" data-font="${f}" aria-pressed="${n.font === f}"><i>Ag</i>${t('font.' + f)}</button>`).join('')}</div>`;
-  layer(`<h1>${t('actions')}</h1>${fonts}${group(row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + row('share', 'export', t('share')) + row('copy', 'clipboard', t('copyPage')) + row('dup', 'copy', t('duplicate')) + row('move', 'arrow-elbow-up-right', t('move')) + row('del', 'trash', t('del'), 'data-bad'))}${group(row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover')) + row('path', 'folder', t('path')))}`, {
+  layer(`<h1>${t('actions')}</h1>${fonts}${group(row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + row('share', 'export', t('share')) + row('copy', 'clipboard', t('copyPage')) + row('dup', 'copy', t('duplicate')) + row('move', 'arrow-elbow-up-right', t('move')) + (st.live(n.parent)?.db ? row('asTemplate', 'file-plus', t('asTemplate')) : '') + row('del', 'trash', t('del'), 'data-bad'))}${group(row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover')) + row('path', 'folder', t('path')))}`, {
     act: {
       font: b => { press(b); apply({ font: b.dataset.id }); },
       fav: () => shut(() => apply({ pin: !n.pin })),
@@ -214,6 +222,12 @@ function noteMenu(n, changed) {
         go('#/n/' + x.id);
       }),
       move: () => moveSheet(n),
+      asTemplate: () => shut(() => {
+        ed?.flush();
+        const page = st.live(n.parent), blocks = structuredClone(n.blocks.filter(b => b.t !== 'page' && b.t !== 'db'));
+        page.db.templates.push({ id: st.uid(), name: titleOf(n), title: n.title, icon: n.icon, vals: structuredClone(n.vals || {}), blocks: blocks.length ? blocks : [{ t: 'text', h: '' }] });
+        st.saveNote(page).then(() => toast(t('templateSaved')), () => {});
+      }),
       del: () => shut(async () => {
         ed?.flush();
         await st.trash(n);
@@ -322,7 +336,7 @@ function settingsScreen() {
   const select = (k, now, options) => `<select data-k="${k}" aria-label="${t(k)}">${options.map(([v, label]) => `<option value="${v}" ${v === now ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
   const button = (a, i, k) => `<button class="row big" data-s="${a}" ${a === 'erase' ? 'data-bad' : ''}>${ic(i, 24)}<span><b>${t(k)}</b>${a === 'intro' ? '' : `<small>${t(k + '.d')}</small>`}</span></button>`;
   app.innerHTML = shell(`<div class="scroll plain"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('settings')}</h1></header>
-<h2>${t('preferences')}</h2>${group(item('theme', select('theme', prefs.theme, ['system', 'light', 'dark'].map(x => [x, t(x)]))) + item('language', select('language', lang.now, [['en', 'English'], ['id', 'Indonesia']])))}
+<h2>${t('preferences')}</h2>${group(item('theme', select('theme', prefs.theme, ['system', 'light', 'dark'].map(x => [x, t(x)]))) + item('language', select('language', lang.now, [['en', 'English'], ['id', 'Indonesia']])) + item('weekStart', select('weekStart', String(prefs.week), [['0', t('sunday')], ['1', t('monday')]])))}
 <h2>${t('offline')}</h2><p class="lead">${t('offlineAll')} <span class="use2"></span></p>
 <h2>${t('backups')}</h2>${group(button('backup', 'download-simple', 'backup') + button('restoreB', 'upload-simple', 'restoreB'))}
 <h2>${t('privacy')}</h2><p class="lead">${t('privacyText')}</p>
@@ -331,6 +345,7 @@ function settingsScreen() {
   st.usage().then(s => { const p = $('.use2'); if (p) p.textContent = t('usage', { n: st.alive().length, s: new Intl.NumberFormat(lang.now, { maximumFractionDigits: 1 }).format(s / 1e6) }); });
   $('.scroll').onchange = e => {
     const { k } = e.target.dataset;
+    if (k === 'weekStart') { prefs.week = +e.target.value; st.savePrefs(); }
     if (k === 'theme') { prefs.theme = e.target.value; st.savePrefs(); paint(); }
     if (k === 'language') { setLang(prefs.lang = e.target.value); st.savePrefs(); render(); }
   };

@@ -4,6 +4,7 @@ import { t, lang } from './i18n.js';
 import { esc, clean, TYPES, FOLDS, HEADS, COLOURS, MAX_INDENT, webAddress, numbers, titleOf, notes, live, alive, saveFile, getFile, showFiles, newNote, saveNote } from './store.js';
 import { $, ic, layer, shut, toast, pickFile, download, openLink, localDay } from './ui.js';
 import { drawing, openDrawing } from './draw.js';
+import { chooseKind, makeDatabase } from './dbview.js';
 
 const isText = el => el && TYPES.includes(el.dataset.t);
 const isEmpty = el => !el.textContent.replace(/\u200b/g, '').trim() && !el.querySelector('a,time');
@@ -15,6 +16,7 @@ function tree(el) {
   for (let x = el.nextElementSibling; x && lvl(x) > lvl(el); x = x.nextElementSibling) out.push(x);
   return out;
 }
+let showDatabase = () => {}; // set by editor(), used when a database block is drawn
 const MAX_FILE = 50e6; // shortcut: a backup holds every file as text, so keep files small; raise with a zip backup
 
 let katex;
@@ -58,12 +60,14 @@ function make(b) {
     code: () => `<div class="code"><button class="cp" data-e="copy" aria-label="${t('copyCode')}">${ic('copy', 18)}</button><pre contenteditable="plaintext-only" spellcheck="false" aria-label="${t('code')}">${esc(b.s)}</pre></div>`,
     eq: () => `<button class="eq" data-e="eq" aria-label="${t('eq')}: ${esc(b.s)}"></button>`,
     toc: () => `<nav class="toc" aria-label="${t('toc')}"></nav>`,
+    db: () => { el.classList.toggle('gone', !live(b.n)); return '<div class="dbv"></div>'; },
     draw: () => `<button class="dr" data-e="draw" aria-label="${t('edit')}">${drawing(b.d)}</button>`,
     page: () => { const n = live(b.n); el.classList.toggle('gone', !n); /* kept, so the page comes back after Restore */ return `<button class="pg" data-note="${esc(b.n)}">${n?.icon ? `<i>${esc(n.icon)}</i>` : ic('file-text', 22)}<span>${esc(titleOf(n))}</span></button>`; },
     table: () => `<div class="ts"><table class="${b.plain ? 'plain_' : ''}">${b.r.map(r => `<tr>${r.map(c => `<td contenteditable="true">${c || '<br>'}</td>`).join('')}</tr>`).join('')}</table></div>`,
   };
   el.innerHTML = (views[b.t]?.() || '') + more;
   if (b.t === 'eq') showMaths(el.firstChild, b.s);
+  if (b.t === 'db') showDatabase(el.firstChild, b.n);
   // A new recording does not know its own length until the player looks for the end.
   if (b.t === 'audio') el.firstChild.addEventListener('loadedmetadata', e => { const a = e.target; if (a.duration === Infinity) { a.currentTime = 1e9; a.addEventListener('seeked', () => { a.currentTime = 0; }, { once: true }); } });
   return el;
@@ -89,7 +93,8 @@ function read(el) {
   return { ...b, ...(text && { cap: text }), ...extra };
 }
 
-export function editor(root, bar, note, { changed, go, pickEmoji }) {
+export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
+  showDatabase = database;
   const blocks = () => [...root.children].map(read).filter(Boolean);
   let past = [], future = [], shown = '', last = null, busy = false, pop = null;
 
@@ -116,7 +121,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji }) {
     });
     const end = root.lastElementChild;
     if (!isText(end) || end.classList.contains('hid')) root.append(make({ t: 'text' }));
-    root.querySelectorAll('.b [style]').forEach(x => !x.closest('.drawing,.katex') && x.removeAttribute('style'));
+    root.querySelectorAll('.b [style]').forEach(x => !x.closest('.drawing,.katex,.dbv') && x.removeAttribute('style'));
     contents();
     root.classList.toggle('blank', root.children.length === 1 && root.firstElementChild.dataset.t === 'text' && isEmpty(root.firstElementChild));
   }
@@ -230,7 +235,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji }) {
   }
   function copy(el) {
     // A page card is not copied: two cards would open the same page.
-    const list = tree(el).map(read).filter(b => b && b.t !== 'page').map(b => make(structuredClone(b)));
+    const list = tree(el).map(read).filter(b => b && b.t !== 'page' && b.t !== 'db').map(b => make(structuredClone(b)));
     tree(el).at(-1).after(...list);
     tidy(); showFiles(root); flush();
   }
@@ -275,6 +280,8 @@ export function editor(root, bar, note, { changed, go, pickEmoji }) {
     audio: record,
     page: async () => { const n = newNote({ parent: note.id }); await saveNote(n); insert({ t: 'page', n: n.id }); go('#/n/' + n.id); $('.title').focus(); },
     link: () => trigger('[['),
+    db: () => chooseKind(async kind => { const n = newNote({ parent: note.id }); makeDatabase(n, kind); insert({ t: 'db', n: n.id }); }),
+    dbpage: () => chooseKind(async kind => { const n = newNote({ parent: note.id }); makeDatabase(n, kind); insert({ t: 'page', n: n.id }); go('#/n/' + n.id); }),
   };
   /** Types the signs that open the small menu. */
   function trigger(signs) {
@@ -325,6 +332,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji }) {
     const then = f => () => shut(f), edit = f => then(() => redo_(el, f));
     const own = !b ? wide('turn', 'arrows-down-up', 'turnInto') + wide('colour', 'palette', 'colourT')
       : type === 'draw' ? wide('edit', 'pencil-simple-line', 'edit')
+      : type === 'db' ? wide('openDb', 'table', 'openDb')
       : type === 'eq' ? wide('edit', 'pencil-simple-line', 'edit')
       : type === 'code' ? wide('copy', 'copy', 'copyCode')
       : type === 'photo' || type === 'video' ? wide('caption', 'text-t', 'caption')
@@ -333,11 +341,12 @@ export function editor(root, bar, note, { changed, go, pickEmoji }) {
       : type === 'table' ? wide('ra', 'plus', 'rowAbove') + wide('rb', 'plus', 'rowBelow') + wide('cl', 'plus', 'colLeft') + wide('cr', 'plus', 'colRight') + (b.r.length > 1 ? wide('rx', 'minus', 'delRow') : '') + (b.r[0].length > 1 ? wide('cx', 'minus', 'delCol') : '') + wide('head', 'table', 'headRow')
       : '';
     const moves = [['up', 'arrow-up'], ['down', 'arrow-down'], ['outdent', 'text-outdent'], ['indent', 'text-indent']].map(([k, i]) => `<button data-l="${k}" aria-label="${t(k)}">${ic(i, 22)}</button>`).join('');
-    layer(`<h1>${t(type)}</h1><div class="fmt">${moves}</div>${group(own)}${group((type === 'page' ? '' : wide('dup', 'copy', 'duplicate')) + wide('del', 'trash', 'removeItem'))}`, {
+    layer(`<h1>${t(type)}</h1><div class="fmt">${moves}</div>${group(own)}${group((type === 'page' || type === 'db' ? '' : wide('dup', 'copy', 'duplicate')) + wide('del', 'trash', 'removeItem'))}`, {
       act: {
         up: then(() => shift(el, -1)), down: then(() => shift(el, 1)), indent: then(() => indent(el, 1)), outdent: then(() => indent(el, -1)),
         dup: then(() => copy(el)), del: then(() => remove(el)),
         turn: () => turnSheet(el), colour: () => colourSheet(el),
+        openDb: then(() => go('#/n/' + b.n)),
         edit: then(() => type === 'draw' ? sketch(el) : ask(t('eq'), b.s, { area: true }, s => redo_(el, x => { x.s = s; }))),
         copy: then(() => clip(b.s)),
         caption: then(() => ask(t('caption'), b.cap || '', { check: x => x || ' ' }, v => redo_(el, x => { x.cap = v.trim(); if (!x.cap) delete x.cap; }))),
@@ -367,6 +376,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji }) {
   const GROUPS = [
     ['basic', [['text', 'text-t'], ['h', 'text-h'], ['h2', 'text-h'], ['h3', 'text-h'], ['todo', 'check-square'], ['ul', 'list-bullets'], ['ol', 'list-numbers'], ['toggle', 'caret-right'], ['th', 'caret-right'], ['th2', 'caret-right'], ['th3', 'caret-right'], ['quote', 'quotes'], ['callout', 'lightbulb'], ['hr', 'minus'], ['page', 'file-plus'], ['link', 'link']]],
     ['media', [['photo', 'image'], ['video', 'video-camera'], ['audio', 'microphone'], ['file', 'paperclip'], ['web', 'globe'], ['draw', 'pencil-simple-line']]],
+    ['database', [['db', 'table'], ['dbpage', 'squares-four']]],
     ['advanced', [['table', 'table'], ['code', 'code'], ['eq', 'math-operations'], ['toc', 'list-dashes']]],
   ];
   const items = GROUPS.flatMap(([, list]) => list);

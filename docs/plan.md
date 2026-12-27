@@ -28,7 +28,7 @@ New goal: an open-source app with Notion's features and layout. The first app (e
 
 1. Layout: Home, page tree, page actions, search, settings, dark mode (done, 0.2.0)
 2. Editor: block types, block menu, keyboard toolbar (done, 0.3.0; no columns, synced blocks, drag to move or web previews yet)
-3. Databases: properties, views, filter, sort, group, database templates, calendar week start
+3. Databases: properties, views, filter, sort, group, database templates, calendar week start, relation, rollup, formula, timeline (done, 0.4.0; no chart, form or person yet)
 4. Organising: template gallery, page history, import, export
 5. Online: sign-in, sync, encryption, share, publish, comments, members, inbox, notifications, editing together
 

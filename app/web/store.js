@@ -1,5 +1,6 @@
 // Notes on this device (IndexedDB) and the Rust search core.
 import { t } from './i18n.js';
+import { PROP_TYPES, VIEW_TYPES, CALCS, OPS, textOf as valueText } from './db.js';
 
 export const ARTS = ['shopping', 'plant', 'trip', 'cat', 'rain', 'recipe', 'study', 'idea'];
 export const STICKERS = ['egg', 'star', 'heart', 'leaf'];
@@ -11,7 +12,7 @@ export const MAX_INDENT = 6;
 export const notes = new Map();
 export const FONTS = ['', 'serif', 'mono'];
 // `folders` is only read to turn the folders of version 0.1 into pages.
-export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], intro: false, tip: false, ob: null };
+export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, intro: false, tip: false, ob: null };
 export const events = { failed: () => {} };
 export const uid = () => crypto.randomUUID();
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -72,7 +73,7 @@ function call(fn, text) {
 }
 function index(n) {
   if (n.deleted) call('remove', n.id);
-  else call('put', JSON.stringify({ id: n.id, title: n.title, tags: tagsOf(n).join(' '), body: plain(n) }));
+  else call('put', JSON.stringify({ id: n.id, title: n.title, tags: tagsOf(n).join(' '), body: `${plain(n)}\n${values(n).join(' ')}` }));
 }
 export function search(q) {
   const r = BigInt.asUintN(64, call('search', q)), p = Number(r & 0xffffffffn), len = Number(r >> 32n);
@@ -91,6 +92,11 @@ const words = {
 export function plain(n) {
   return n.blocks.map(b => TYPES.includes(b.t) ? textOf(b.h) : words[b.t]?.(b) || '').filter(x => x.trim()).join('\n');
 }
+/** A row's property values as words, so search and Trash can find them. */
+function values(n) {
+  const db = n.vals && notes.get(n.parent)?.db;
+  return db ? db.props.map(p => ['relation', 'rollup', 'formula'].includes(p.type) ? '' : valueText(n, p, { db, get: live, titleOf })).filter(Boolean) : [];
+}
 /** Numbers for numbered lists: each indent level counts on its own. */
 export function numbers(list) {
   const at = [];
@@ -102,10 +108,14 @@ export function numbers(list) {
 }
 /** The note as text for other apps. */
 export function asText(n) {
+  if (n.db) {
+    const ctx = { db: n.db, get: live, titleOf };
+    return [titleOf(n), '', ['', ...n.db.props.map(p => p.name)].join(' | '), ...childrenOf(n.id).map(r => [titleOf(r), ...n.db.props.map(p => valueText(r, p, ctx))].join(' | '))].join('\n').trim();
+  }
   const nums = numbers(n.blocks);
   const line = (b, k) => {
     if (b.t === 'table') return b.r.map(r => r.map(textOf).join(' | ')).join('\n');
-    if (b.t === 'page') return live(b.n) ? titleOf(notes.get(b.n)) : '';
+    if (b.t === 'page' || b.t === 'db') return live(b.n) ? titleOf(notes.get(b.n)) : '';
     if (b.t === 'code') return b.s;
     if (b.t === 'eq') return b.s;
     if (b.t === 'web') return [b.cap, b.u].filter(Boolean).join(' ');
@@ -137,7 +147,7 @@ export function inside(id) {
 // ---- The page tree
 /** Puts the block that opens `child` at the end of its parent page. */
 export async function addLink(parent, child) {
-  if (parent.blocks.some(b => b.n === child)) return;
+  if (parent.db || parent.blocks.some(b => b.n === child)) return; // a database lists its rows itself
   const last = parent.blocks.at(-1), empty = last?.t === 'text' && !textOf(last.h).trim();
   parent.blocks.splice(parent.blocks.length - (empty ? 1 : 0), 0, { t: 'page', n: child });
   if (!empty) parent.blocks.push({ t: 'text', h: '' });
@@ -152,6 +162,7 @@ export async function move(n, to) {
     await saveNote(from);
   }
   n.parent = to;
+  if (live(to)?.db) n.vals ||= {};
   await saveNote(n);
   if (live(to)) await addLink(notes.get(to), n.id);
 }
@@ -171,9 +182,10 @@ export async function duplicate(n, title, parent = n.parent, seen = new Set()) {
   seen.add(n.id);
   const x = newNote({ ...structuredClone(n), id: uid(), title, parent, created: Date.now(), updated: Date.now(), day: '', pin: false, starter: false });
   for (const [i, b] of x.blocks.entries()) {
-    const child = b.t === 'page' && live(b.n);
-    if (child && child.parent === n.id && !seen.has(child.id)) x.blocks[i] = { t: 'page', n: (await duplicate(child, child.title, x.id, seen)).id };
+    const child = (b.t === 'page' || b.t === 'db') && live(b.n);
+    if (child && child.parent === n.id && !seen.has(child.id)) x.blocks[i] = { ...b, n: (await duplicate(child, child.title, x.id, seen)).id };
   }
+  if (n.db) for (const row of childrenOf(n.id)) if (!seen.has(row.id)) await duplicate(row, row.title, x.id, seen);
   await saveNote(x);
   return x;
 }
@@ -190,7 +202,7 @@ async function foldersToPages(list) {
   await savePrefs();
 }
 
-export const isBlank = n => !n.icon && !n.cover && !n.sticker && (!n.title.trim() || !!n.day) && !plain(n).trim() && n.blocks.every(b => TYPES.includes(b.t) || b.t === 'hr' || b.t === 'table' || (b.t === 'code' && !b.s));
+export const isBlank = n => !n.db && !n.vals && !n.icon && !n.cover && !n.sticker && (!n.title.trim() || !!n.day) && !plain(n).trim() && n.blocks.every(b => TYPES.includes(b.t) || b.t === 'hr' || b.t === 'table' || (b.t === 'code' && !b.s));
 export const backlinks = id => alive().filter(n => n.id !== id && n.blocks.some(b => b.h?.includes(`data-note="${id}"`) || b.r?.some(r => r.some(c => c.includes(`data-note="${id}"`)))));
 
 // ---- Photos and recordings
@@ -205,7 +217,8 @@ export function showFiles(root) {
     el.src = urls.get(id);
   });
 }
-const filesOf = n => [...n.blocks.map(b => b.f), n.cover.startsWith('file:') && n.cover.slice(5)].filter(Boolean);
+const inVals = v => Object.values(v || {}).map(x => x?.f);
+const filesOf = n => [...n.blocks.map(b => b.f), ...inVals(n.vals), ...(n.db?.templates || []).flatMap(x => [...inVals(x.vals), ...(x.blocks || []).map(b => b.f)]), n.cover.startsWith('file:') && n.cover.slice(5)].filter(Boolean);
 async function dropUnusedFiles() {
   const used = new Set([...notes.values()].flatMap(filesOf));
   for (const id of await req(db.transaction('files').objectStore('files').getAllKeys())) if (!used.has(id)) await write('files', s => s.delete(id));
@@ -255,7 +268,7 @@ function fixKind(b) {
   if (TYPES.includes(b?.t)) return { t: b.t, h: clean(str(b.h)), ...(b.t === 'todo' && b.done ? { done: true } : {}), ...(FOLDS.includes(b.t) && b.c ? { c: true } : {}), ...(b.t === 'callout' && ICON.test(b.e) ? { e: b.e } : {}) };
   const cap = str(b?.cap, 300);
   if (b?.t === 'hr' || b?.t === 'toc') return { t: b.t };
-  if (b?.t === 'page' && id(b.n)) return { t: 'page', n: b.n };
+  if ((b?.t === 'page' || b?.t === 'db') && id(b.n)) return { t: b.t, n: b.n };
   if ((b?.t === 'photo' || b?.t === 'video') && id(b.f)) return { t: b.t, f: b.f, ...(cap && { cap }) };
   if (b?.t === 'audio' && id(b.f)) return { t: b.t, f: b.f };
   if (b?.t === 'file' && id(b.f)) return { t: 'file', f: b.f, name: str(b.name, 200) || 'file', size: num(b.size) };
@@ -268,11 +281,42 @@ function fixKind(b) {
   }
   return null;
 }
+// Database parts from a backup: only known keys, known kinds and safe ids get in.
+const list = (x, max) => (Array.isArray(x) ? x.slice(0, max) : []);
+const own = x => typeof x === 'string' && ID.test(x) && !(x in {}); // ids are used as object keys
+function fixVals(v) {
+  return Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).slice(0, 200).flatMap(([k, x]) => {
+    const ok = !own(k) ? undefined : typeof x === 'string' ? x.slice(0, 5000) : Number.isFinite(x) || x === true ? x : Array.isArray(x) ? list(x, 500).filter(own)
+      : DATE.test(x?.s) ? { s: x.s, ...(DATE.test(x.e) && { e: x.e }) } : own(x?.f) ? { f: x.f, name: str(x.name, 200) || 'file', size: num(x.size) } : undefined;
+    return ok === undefined ? [] : [[k, ok]];
+  }));
+}
+function fixDb(db) {
+  const props = list(db.props, 100).filter(p => own(p?.id) && p.id !== 'title' && PROP_TYPES.includes(p.type)).map(p => ({
+    id: p.id, name: str(p.name, 60), type: p.type,
+    ...(['select', 'multi', 'status'].includes(p.type) && { options: list(p.options, 500).filter(o => own(o?.id)).map(o => ({ id: o.id, name: str(o.name, 60), colour: COLOURS.includes(o.colour) ? o.colour : 'gray' })) }),
+    ...(p.type === 'relation' && own(p.db) && { db: p.db }),
+    ...(p.type === 'rollup' && { rel: id(p.rel), of: id(p.of), fn: CALCS.includes(p.fn) ? p.fn : '' }),
+    ...(p.type === 'formula' && { expr: str(p.expr, 2000) }),
+  }));
+  const ref = x => (own(x) ? x : ''), kinds = Object.values(OPS).flat();
+  const views = list(db.views, 50).filter(v => own(v?.id) && VIEW_TYPES.includes(v.type)).map(v => ({
+    id: v.id, name: str(v.name, 60), type: v.type, group: ref(v.group), date: ref(v.date), ...(v.any && { any: true }),
+    filters: list(v.filters, 50).filter(f => own(f?.p) && kinds.includes(f.op)).map(f => ({ p: f.p, op: f.op, v: str(f.v, 200) })),
+    sort: list(v.sort, 20).filter(s => own(s?.p)).map(s => ({ p: s.p, dir: s.dir === 'down' ? 'down' : 'up' })),
+    hidden: list(v.hidden, 100).filter(own),
+    calc: Object.fromEntries(Object.entries(v.calc || {}).filter(([k, x]) => own(k) && CALCS.includes(x) && x)),
+  }));
+  if (!views.length) views.push({ id: uid(), name: 'Table', type: 'table', filters: [], sort: [], hidden: [], calc: {} });
+  const templates = list(db.templates, 50).filter(x => own(x?.id)).map(x => ({ id: x.id, name: str(x.name, 200), title: str(x.title, 500), icon: ICON.test(x.icon) ? x.icon : '', vals: fixVals(x.vals), blocks: list(x.blocks, 2000).map(fixBlock).filter(Boolean) }));
+  return { props, views, view: views.some(v => v.id === db.view) ? db.view : views[0].id, templates };
+}
 export function fixNote(n) {
   if (!n || !id(n.id) || !Array.isArray(n.blocks)) return null;
   const blocks = n.blocks.map(fixBlock).filter(Boolean);
   const cover = str(n.cover, 80), [kind, ref] = cover.split(':');
   return newNote({
+    ...(n.db && typeof n.db === 'object' && { db: fixDb(n.db) }), ...(n.vals && typeof n.vals === 'object' && { vals: fixVals(n.vals) }),
     id: n.id, title: str(n.title, 500), blocks: blocks.length ? blocks : [{ t: 'text', h: '' }],
     cover: (kind === 'art' && ARTS.includes(ref)) || (kind === 'file' && id(ref)) ? cover : '',
     sticker: STICKERS.includes(n.sticker) ? n.sticker : '', icon: ICON.test(n.icon) ? n.icon : '', font: FONTS.includes(n.font) ? n.font : '', folder: id(n.folder), parent: id(n.parent), pin: !!n.pin,
