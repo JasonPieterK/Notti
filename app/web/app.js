@@ -164,7 +164,7 @@ function noteScreen(n) {
     size();
   }
   const change = x => { Object.assign(n, x); look(); touch(); };
-  ed = editor($('.body'), $('.bar'), n, { changed: b => { n.blocks = b; touch(); }, go });
+  ed = editor($('.body'), $('.bar'), n, { changed: b => { n.blocks = b; touch(); }, go, pickEmoji: (now, set) => pickIcon({ icon: now }, x => set(x.icon)) });
   title.oninput = () => { n.title = title.value.replace(/\n/g, ' '); size(); touch(); };
   title.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ed.focus(); } };
   $('.note').onclick = e => {
@@ -345,6 +345,7 @@ function settingsScreen() {
 const langHtml = a => [['en', 'English'], ['id', 'Indonesia']].map(([k, v]) => `<button ${a} data-id="${k}" lang="${k}" aria-pressed="${lang.now === k}">${v}</button>`).join('');
 const ICONS_FOR = { shopping: '🛒', trip: '✈️', recipe: '🍳', study: '📚', idea: '💡', journal: '📓' };
 window.backupDone = ok => toast(t(ok ? 'backupSaved' : 'failed')); // called by the Android app
+window.fileSaved = ok => toast(t(ok ? 'fileSaved' : 'failed'));
 async function saveBackup() {
   const name = `notti-${localDay()}.json`;
   try {

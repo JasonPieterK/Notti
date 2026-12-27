@@ -3,7 +3,11 @@ import { t } from './i18n.js';
 
 export const ARTS = ['shopping', 'plant', 'trip', 'cat', 'rain', 'recipe', 'study', 'idea'];
 export const STICKERS = ['egg', 'star', 'heart', 'leaf'];
-export const TYPES = ['text', 'h', 'todo', 'ul', 'ol', 'quote'];
+export const TYPES = ['text', 'h', 'h2', 'h3', 'todo', 'ul', 'ol', 'toggle', 'th', 'th2', 'th3', 'quote', 'callout'];
+export const FOLDS = ['toggle', 'th', 'th2', 'th3'];
+export const HEADS = ['h', 'h2', 'h3', 'th', 'th2', 'th3'];
+export const COLOURS = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'];
+export const MAX_INDENT = 6;
 export const notes = new Map();
 export const FONTS = ['', 'serif', 'mono'];
 // `folders` is only read to turn the folders of version 0.1 into pages.
@@ -80,22 +84,40 @@ export function search(q) {
 // ---- Reading a note
 const box = document.createElement('template');
 export const textOf = html => { box.innerHTML = html || ''; return box.content.textContent; };
+const words = {
+  table: b => b.r.map(r => r.map(textOf).join(' ')).join('\n'),
+  code: b => b.s, eq: b => b.s, photo: b => b.cap, video: b => b.cap, file: b => b.name, web: b => `${b.cap || ''} ${b.u}`,
+};
 export function plain(n) {
-  return n.blocks.map(b => b.t === 'table' ? b.r.map(r => r.map(textOf).join(' ')).join('\n') : TYPES.includes(b.t) ? textOf(b.h) : '').filter(x => x.trim()).join('\n');
+  return n.blocks.map(b => TYPES.includes(b.t) ? textOf(b.h) : words[b.t]?.(b) || '').filter(x => x.trim()).join('\n');
+}
+/** Numbers for numbered lists: each indent level counts on its own. */
+export function numbers(list) {
+  const at = [];
+  return list.map(b => {
+    const i = b.i || 0;
+    at.length = i + 1;
+    return (at[i] = b.t === 'ol' ? (at[i] || 0) + 1 : 0);
+  });
 }
 /** The note as text for other apps. */
 export function asText(n) {
-  let k = 0;
-  return [n.title, '', ...n.blocks.map(b => {
-    k = b.t === 'ol' ? k + 1 : 0;
+  const nums = numbers(n.blocks);
+  const line = (b, k) => {
     if (b.t === 'table') return b.r.map(r => r.map(textOf).join(' | ')).join('\n');
-    if (b.t === 'page' && live(b.n)) return titleOf(notes.get(b.n));
-    if (b.t === 'page') return '';
-    return ({ todo: b.done ? '☑ ' : '☐ ', ul: '• ', ol: k + '. ' }[b.t] || '') + textOf(b.h);
-  })].join('\n').trim();
+    if (b.t === 'page') return live(b.n) ? titleOf(notes.get(b.n)) : '';
+    if (b.t === 'code') return b.s;
+    if (b.t === 'eq') return b.s;
+    if (b.t === 'web') return [b.cap, b.u].filter(Boolean).join(' ');
+    if (b.t === 'file') return b.name;
+    if (b.t === 'photo' || b.t === 'video') return b.cap || '';
+    const mark = { todo: b.done ? '☑ ' : '☐ ', ul: '• ', ol: k + '. ', toggle: '▸ ', callout: (b.e || '💡') + ' ' }[b.t] || '';
+    return mark + textOf(b.h);
+  };
+  return [n.title, '', ...n.blocks.map((b, i) => '  '.repeat(b.i || 0) + line(b, nums[i]))].join('\n').trim();
 }
 export const titleOf = n => n ? n.title.trim() || plain(n).split('\n')[0].slice(0, 80) || t('untitled') : t('untitled');
-export const tagsOf = n => [...new Set([...plain(n).matchAll(/(?:^|\s)#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu)].map(m => m[1].toLowerCase()))];
+export const tagsOf = n => [...new Set([...plain({ blocks: n.blocks.filter(b => !['code', 'eq', 'web', 'file'].includes(b.t)) }).matchAll(/(?:^|\s)#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu)].map(m => m[1].toLowerCase()))];
 export const alive = () => [...notes.values()].filter(n => !n.deleted);
 export const live = id => { const n = notes.get(id); return n && !n.deleted ? n : null; };
 /** The page this page is inside. A loop from a bad backup counts as no parent, so no page gets lost. */
@@ -168,7 +190,7 @@ async function foldersToPages(list) {
   await savePrefs();
 }
 
-export const isBlank = n => !n.icon && !n.cover && !n.sticker && (!n.title.trim() || !!n.day) && !plain(n).trim() && n.blocks.every(b => TYPES.includes(b.t) || b.t === 'hr' || b.t === 'table');
+export const isBlank = n => !n.icon && !n.cover && !n.sticker && (!n.title.trim() || !!n.day) && !plain(n).trim() && n.blocks.every(b => TYPES.includes(b.t) || b.t === 'hr' || b.t === 'table' || (b.t === 'code' && !b.s));
 export const backlinks = id => alive().filter(n => n.id !== id && n.blocks.some(b => b.h?.includes(`data-note="${id}"`) || b.r?.some(r => r.some(c => c.includes(`data-note="${id}"`)))));
 
 // ---- Photos and recordings
@@ -203,6 +225,7 @@ export function clean(html) {
     const inner = walk(c);
     if (c.tagName === 'BR') return '<br>';
     if (c.tagName === 'A' && ID.test(c.dataset.note || '')) return `<a data-note="${c.dataset.note}" contenteditable="false">${inner}</a>`;
+    if (c.tagName === 'TIME' && DATE.test(c.getAttribute('datetime') || '')) return `<time datetime="${c.getAttribute('datetime')}" contenteditable="false">${inner}</time>`;
     const tag = KEEP[c.tagName];
     return tag && inner ? `<${tag}>${inner}</${tag}>` : inner;
   }).join('');
@@ -211,6 +234,7 @@ export function clean(html) {
 
 // ---- Backup file
 const ID = /^[\w-]{1,64}$/;
+const DATE = /^\d{4}-\d\d-\d\d$/;
 const ICON = /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]{0,10}$/u;
 const str = (x, max = 1e5) => typeof x === 'string' ? x.slice(0, max) : '';
 const id = x => ID.test(x) ? x : '';
@@ -218,15 +242,29 @@ const num = x => Number.isFinite(x) ? x : 0;
 export function fixDrawing(d) {
   return { s: (Array.isArray(d?.s) ? d.s : []).slice(0, 5000).map(s => ({ k: ['pen', 'marker', 'hl', 'pencil'].includes(s?.k) ? s.k : 'pen', c: /^#[0-9a-f]{6}$/i.test(s?.c) ? s.c : '#1F1A10', p: (Array.isArray(s?.p) ? s.p : []).map(num) })).filter(s => s.p.length > 1) };
 }
+export const webAddress = x => { try { const u = new URL(x); return ['http:', 'https:'].includes(u.protocol) && u.href.length <= 2000 ? u.href : ''; } catch { return ''; } };
 function fixBlock(b) {
-  if (TYPES.includes(b?.t)) return { t: b.t, h: clean(str(b.h)), ...(b.t === 'todo' && b.done ? { done: true } : {}) };
-  if (b?.t === 'hr') return { t: 'hr' };
+  const x = fixKind(b);
+  if (!x) return null;
+  const i = Math.min(MAX_INDENT, Math.max(0, num(b.i) | 0));
+  if (i) x.i = i;
+  if (COLOURS.includes(b.k?.replace?.(/^bg-/, ''))) x.k = b.k;
+  return x;
+}
+function fixKind(b) {
+  if (TYPES.includes(b?.t)) return { t: b.t, h: clean(str(b.h)), ...(b.t === 'todo' && b.done ? { done: true } : {}), ...(FOLDS.includes(b.t) && b.c ? { c: true } : {}), ...(b.t === 'callout' && ICON.test(b.e) ? { e: b.e } : {}) };
+  const cap = str(b?.cap, 300);
+  if (b?.t === 'hr' || b?.t === 'toc') return { t: b.t };
   if (b?.t === 'page' && id(b.n)) return { t: 'page', n: b.n };
-  if ((b?.t === 'photo' || b?.t === 'audio') && id(b.f)) return { t: b.t, f: b.f };
+  if ((b?.t === 'photo' || b?.t === 'video') && id(b.f)) return { t: b.t, f: b.f, ...(cap && { cap }) };
+  if (b?.t === 'audio' && id(b.f)) return { t: b.t, f: b.f };
+  if (b?.t === 'file' && id(b.f)) return { t: 'file', f: b.f, name: str(b.name, 200) || 'file', size: num(b.size) };
+  if (b?.t === 'web' && webAddress(b.u)) return { t: 'web', u: webAddress(b.u), ...(cap && { cap }) };
+  if (b?.t === 'code' || b?.t === 'eq') return { t: b.t, s: str(b.s, b.t === 'eq' ? 2000 : 1e5) };
   if (b?.t === 'draw') return { t: 'draw', d: fixDrawing(b.d) };
   if (b?.t === 'table' && Array.isArray(b.r) && b.r.length) {
     const w = Math.max(1, ...b.r.map(r => Array.isArray(r) ? r.length : 0));
-    return { t: 'table', r: b.r.map(r => Array.from({ length: w }, (_, i) => clean(str(r?.[i])))) };
+    return { t: 'table', r: b.r.map(r => Array.from({ length: w }, (_, i) => clean(str(r?.[i])))), ...(b.plain && { plain: true }) };
   }
   return null;
 }
@@ -238,7 +276,7 @@ export function fixNote(n) {
     id: n.id, title: str(n.title, 500), blocks: blocks.length ? blocks : [{ t: 'text', h: '' }],
     cover: (kind === 'art' && ARTS.includes(ref)) || (kind === 'file' && id(ref)) ? cover : '',
     sticker: STICKERS.includes(n.sticker) ? n.sticker : '', icon: ICON.test(n.icon) ? n.icon : '', font: FONTS.includes(n.font) ? n.font : '', folder: id(n.folder), parent: id(n.parent), pin: !!n.pin,
-    day: /^\d{4}-\d\d-\d\d$/.test(n.day) ? n.day : '', starter: !!n.starter, created: num(n.created), updated: num(n.updated), deleted: num(n.deleted),
+    day: DATE.test(n.day) ? n.day : '', starter: !!n.starter, created: num(n.created), updated: num(n.updated), deleted: num(n.deleted),
   });
 }
 const b64 = blob => new Promise((ok, no) => { const r = new FileReader; r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
@@ -260,7 +298,8 @@ export async function restore(text) {
   try { d = JSON.parse(text); } catch { return -1; }
   if (d?.notti !== 1 || !Array.isArray(d.notes)) return -1;
   for (const [k, v] of Object.entries(d.files || {})) {
-    const m = /^data:((?:image|audio|video)\/[\w.+-]+(?:;codecs=[\w.,"-]+)?);base64,([A-Za-z0-9+/=]*)$/.exec(v);
+    // Attached files are always kept as plain bytes, so a backup cannot plant a web page.
+    const m = /^data:((?:image|audio|video)\/[\w.+-]+(?:;codecs=[\w.,"-]+)?|application\/octet-stream);base64,([A-Za-z0-9+/=]*)$/.exec(v);
     if (!id(k) || !m || /svg/.test(m[1])) continue;
     const blob = new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] });
     await write('files', s => s.put(blob, k));

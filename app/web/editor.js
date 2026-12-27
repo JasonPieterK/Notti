@@ -1,52 +1,95 @@
 // The note body: one editable area. Each child is a block: text, list item, table, photo, drawing and so on.
-import { t } from './i18n.js';
-import { esc, clean, TYPES, titleOf, notes, live, alive, saveFile, showFiles, newNote, saveNote } from './store.js';
-import { $, ic, layer, shut, toast, pickFile } from './ui.js';
+// Nesting is an indent level on each block (data-i). A toggle hides the deeper blocks that follow it.
+import { t, lang } from './i18n.js';
+import { esc, clean, TYPES, FOLDS, HEADS, COLOURS, MAX_INDENT, webAddress, numbers, titleOf, notes, live, alive, saveFile, getFile, showFiles, newNote, saveNote } from './store.js';
+import { $, ic, layer, shut, toast, pickFile, download, openLink, localDay } from './ui.js';
 import { drawing, openDrawing } from './draw.js';
 
 const isText = el => el && TYPES.includes(el.dataset.t);
-const isEmpty = el => !el.textContent.replace(/\u200b/g, '').trim() && !el.querySelector('a');
+const isEmpty = el => !el.textContent.replace(/\u200b/g, '').trim() && !el.querySelector('a,time');
+const lvl = el => +el.dataset.i || 0;
+function setLvl(el, n) { if (n > 0) el.dataset.i = Math.min(n, MAX_INDENT); else delete el.dataset.i; }
+/** A block and the deeper blocks under it. */
+function tree(el) {
+  const out = [el];
+  for (let x = el.nextElementSibling; x && lvl(x) > lvl(el); x = x.nextElementSibling) out.push(x);
+  return out;
+}
+const MAX_FILE = 50e6; // shortcut: a backup holds every file as text, so keep files small; raise with a zip backup
+
+let katex;
+/** The equation library is large, so it loads on the first equation. */
+const maths = () => katex ||= new Promise((ok, no) => {
+  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'vendor/katex/katex.min.css' }));
+  const x = Object.assign(document.createElement('script'), { src: 'vendor/katex/katex.min.js', onload: () => ok(window.katex), onerror: () => { katex = null; no(Error('no katex')); } });
+  document.head.append(x);
+});
+function showMaths(el, src) {
+  el.textContent = src || t('eq');
+  if (src) maths().then(k => k.render(src, el, { throwOnError: false, displayMode: true, maxSize: 50 })).catch(e => console.error(e));
+}
+const sizeText = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`;
 
 function make(b) {
   const el = document.createElement('div');
   el.className = 'b';
   el.dataset.t = b.t;
+  setLvl(el, b.i || 0);
+  if (b.k) el.dataset.k = b.k;
   if (TYPES.includes(b.t)) {
     el.innerHTML = b.h || '<br>';
     if (b.done) el.dataset.done = '1';
+    if (b.c) el.dataset.c = '1';
+    if (b.t === 'callout') el.dataset.emo = b.e || '💡';
     mark(el);
     return el;
   }
   el.contentEditable = 'false';
-  el.data = b;
+  el.data = { ...b };
   const more = `<button class="opt" data-e="options" aria-label="${t('options')}">${ic('dots-three-vertical', 20)}</button>`;
-  if (b.t === 'hr') el.innerHTML = '<hr>' + more;
-  if (b.t === 'photo') el.innerHTML = `<img data-file="${esc(b.f)}" alt="${t('photo')}">` + more;
-  if (b.t === 'audio') el.innerHTML = `<audio controls controlslist="nodownload noplaybackrate" data-file="${esc(b.f)}"></audio>` + more;
+  const caption = b.cap ? `<input class="cap" maxlength="300" value="${esc(b.cap)}" aria-label="${t('caption')}" placeholder="${t('caption')}">` : '';
+  const views = {
+    hr: () => '<hr>',
+    photo: () => `<img data-file="${esc(b.f)}" alt="${esc(b.cap || t('photo'))}">${caption}`,
+    video: () => `<video controls playsinline preload="metadata" controlslist="nodownload noplaybackrate" data-file="${esc(b.f)}"></video>${caption}`,
+    audio: () => `<audio controls controlslist="nodownload noplaybackrate" data-file="${esc(b.f)}"></audio>`,
+    file: () => `<button class="box" data-e="get">${ic('paperclip', 22)}<span><b>${esc(b.name)}</b><small>${sizeText(b.size)}</small></span></button>`,
+    web: () => `<button class="box" data-e="open">${ic('globe', 22)}<span><b>${esc(b.cap || new URL(b.u).hostname)}</b><small>${esc(b.u)}</small></span></button>`,
+    code: () => `<div class="code"><button class="cp" data-e="copy" aria-label="${t('copyCode')}">${ic('copy', 18)}</button><pre contenteditable="plaintext-only" spellcheck="false" aria-label="${t('code')}">${esc(b.s)}</pre></div>`,
+    eq: () => `<button class="eq" data-e="eq" aria-label="${t('eq')}: ${esc(b.s)}"></button>`,
+    toc: () => `<nav class="toc" aria-label="${t('toc')}"></nav>`,
+    draw: () => `<button class="dr" data-e="draw" aria-label="${t('edit')}">${drawing(b.d)}</button>`,
+    page: () => { const n = live(b.n); el.classList.toggle('gone', !n); /* kept, so the page comes back after Restore */ return `<button class="pg" data-note="${esc(b.n)}">${n?.icon ? `<i>${esc(n.icon)}</i>` : ic('file-text', 22)}<span>${esc(titleOf(n))}</span></button>`; },
+    table: () => `<div class="ts"><table class="${b.plain ? 'plain_' : ''}">${b.r.map(r => `<tr>${r.map(c => `<td contenteditable="true">${c || '<br>'}</td>`).join('')}</tr>`).join('')}</table></div>`,
+  };
+  el.innerHTML = (views[b.t]?.() || '') + more;
+  if (b.t === 'eq') showMaths(el.firstChild, b.s);
   // A new recording does not know its own length until the player looks for the end.
   if (b.t === 'audio') el.firstChild.addEventListener('loadedmetadata', e => { const a = e.target; if (a.duration === Infinity) { a.currentTime = 1e9; a.addEventListener('seeked', () => { a.currentTime = 0; }, { once: true }); } });
-  if (b.t === 'draw') el.innerHTML = `<button class="dr" data-e="draw" aria-label="${t('edit')}">${drawing(b.d)}</button>` + more;
-  if (b.t === 'page') {
-    const n = live(b.n);
-    el.classList.toggle('gone', !n); // kept, so the page comes back after Restore
-    el.innerHTML = `<button class="pg" data-note="${esc(b.n)}">${n?.icon ? `<i>${esc(n.icon)}</i>` : ic('file-text', 22)}<span>${esc(titleOf(n))}</span></button>` + more;
-  }
-  if (b.t === 'table') el.innerHTML = `<div class="ts"><table>${b.r.map(r => `<tr>${r.map(c => `<td contenteditable="true">${c || '<br>'}</td>`).join('')}</tr>`).join('')}</table></div>` + more;
   return el;
 }
-/** Screen readers hear a to-do as a checkbox. */
+/** Screen readers hear a to-do as a checkbox. Drops what the new type does not use. */
 function mark(el) {
-  if (el.dataset.t === 'todo') { el.setAttribute('role', 'checkbox'); el.setAttribute('aria-checked', !!el.dataset.done); }
+  const type = el.dataset.t;
+  if (type === 'todo') { el.setAttribute('role', 'checkbox'); el.setAttribute('aria-checked', !!el.dataset.done); }
   else { el.removeAttribute('role'); el.removeAttribute('aria-checked'); delete el.dataset.done; }
+  if (FOLDS.includes(type)) el.setAttribute('aria-expanded', !el.dataset.c);
+  else { el.removeAttribute('aria-expanded'); delete el.dataset.c; }
+  if (type === 'callout') el.dataset.emo ||= '💡'; else delete el.dataset.emo;
 }
 const html = el => clean(el.innerHTML).replace(/(<br>)+$/, '');
 function read(el) {
-  if (isText(el)) return { t: el.dataset.t, h: html(el), ...(el.dataset.done && { done: true }) };
-  if (el.data?.t === 'table') return { t: 'table', r: [...el.querySelectorAll('tr')].map(r => [...r.cells].map(html)) };
-  return el.data;
+  const extra = { ...(lvl(el) && { i: lvl(el) }), ...(el.dataset.k && { k: el.dataset.k }) };
+  if (isText(el)) return { t: el.dataset.t, h: html(el), ...(el.dataset.done && { done: true }), ...(el.dataset.c && { c: true }), ...(el.dataset.emo && { e: el.dataset.emo }), ...extra };
+  if (!el.data) return null;
+  const { i, k, cap, ...b } = el.data;
+  if (b.t === 'table') b.r = [...el.querySelectorAll('tr')].map(r => [...r.cells].map(html));
+  if (b.t === 'code') b.s = el.querySelector('pre').innerText.replace(/\n$/, '');
+  const text = el.querySelector('.cap')?.value.trim() ?? cap;
+  return { ...b, ...(text && { cap: text }), ...extra };
 }
 
-export function editor(root, bar, note, { changed, go }) {
+export function editor(root, bar, note, { changed, go, pickEmoji }) {
   const blocks = () => [...root.children].map(read).filter(Boolean);
   let past = [], future = [], shown = '', last = null, busy = false, pop = null;
 
@@ -63,9 +106,26 @@ export function editor(root, bar, note, { changed, go }) {
       n.replaceWith(b);
       if (document.activeElement === root) caret(b, true);
     }
-    if (!isText(root.lastElementChild)) root.append(make({ t: 'text' }));
-    root.querySelectorAll('.b [style]').forEach(x => !x.closest('.drawing') && x.removeAttribute('style'));
+    let hide = null;
+    const nums = numbers([...root.children].map(el => ({ t: el.dataset.t, i: lvl(el) })));
+    [...root.children].forEach((el, at) => {
+      if (hide !== null && lvl(el) <= hide) hide = null;
+      el.classList.toggle('hid', hide !== null);
+      if (hide === null && el.dataset.c) hide = lvl(el);
+      if (nums[at]) el.dataset.num = nums[at]; else delete el.dataset.num;
+    });
+    const end = root.lastElementChild;
+    if (!isText(end) || end.classList.contains('hid')) root.append(make({ t: 'text' }));
+    root.querySelectorAll('.b [style]').forEach(x => !x.closest('.drawing,.katex') && x.removeAttribute('style'));
+    contents();
     root.classList.toggle('blank', root.children.length === 1 && root.firstElementChild.dataset.t === 'text' && isEmpty(root.firstElementChild));
+  }
+  const heads = () => [...root.children].filter(el => HEADS.includes(el.dataset.t) && el.textContent.trim());
+  function contents() {
+    const navs = root.querySelectorAll('.toc');
+    if (!navs.length) return;
+    const list = heads().map((el, n) => `<button data-e="jump" data-j="${n}" class="l${el.dataset.t.slice(-1)}">${esc(el.textContent)}</button>`).join('') || `<p>${t('tocEmpty')}</p>`;
+    navs.forEach(x => { if (x.sig !== list) x.innerHTML = x.sig = list; });
   }
   function save() {
     const now = JSON.stringify(blocks());
@@ -117,32 +177,112 @@ export function editor(root, bar, note, { changed, go }) {
     tidy(); soon(); buttons();
   }
   function insert(b, focus) {
-    const at = target(), el = make(b);
+    let at = target();
+    const child = at.getAttribute('aria-expanded') === 'true' && !isEmpty(at), level = lvl(at) + child;
+    if (at.dataset.c) at = tree(at).at(-1);
+    const el = make({ ...b, i: level });
     if (at.dataset.t === 'text' && isEmpty(at)) at.replaceWith(el); else at.after(el);
-    if (!isText(el.nextElementSibling)) el.after(make({ t: 'text' }));
-    last = el.nextElementSibling;
+    if (!isText(el.nextElementSibling)) el.after(make({ t: 'text', i: level }));
+    last = isText(el) ? el : el.nextElementSibling;
     tidy(); showFiles(el); flush();
-    if (focus) { const c = isText(el) ? el : el.querySelector('td') || last; (c.closest('td') || root).focus({ preventScroll: true }); caret(c); }
+    if (focus) into(el);
     el.scrollIntoView({ block: 'nearest' });
+    return el;
+  }
+  /** Puts the cursor where you can type after a new block. */
+  function into(el) {
+    const host = el.querySelector('pre') || el.querySelector('td');
+    const c = isText(el) ? el : host || el.nextElementSibling;
+    (host || root).focus({ preventScroll: true });
+    caret(c);
+    last = host ? el : c;
   }
   function tick(el) {
     if (el.dataset.done) delete el.dataset.done; else el.dataset.done = '1';
     mark(el); flush();
   }
-  const add = {
-    text: () => put('text'), h: () => put('h'), todo: () => put('todo'), ul: () => put('ul'), ol: () => put('ol'), quote: () => put('quote'),
-    hr: () => insert({ t: 'hr' }, true),
-    table: () => insert({ t: 'table', r: [['', ''], ['', ''], ['', '']] }, true),
-    draw: () => { const b = { t: 'draw', d: { s: [] } }; insert(b); sketch([...root.children].find(x => x.data === b)); },
-    photo: () => pickFile('image/*', async f => { try { insert({ t: 'photo', f: await saveFile(await shrink(f)) }); } catch (e) { console.error(e); toast(t('badPhoto')); } }),
-    audio: record,
-    page: async () => { const n = newNote({ parent: note.id }); await saveNote(n); insert({ t: 'page', n: n.id }); go('#/n/' + n.id); $('.title').focus(); },
-    link: () => { root.focus({ preventScroll: true }); if (!block()) caret(target(), true); document.execCommand('insertText', false, '[['); typed(); },
-  };
-  function put(type) {
+  function fold(el) {
+    if (el.dataset.c) delete el.dataset.c; else el.dataset.c = '1';
+    mark(el); tidy(); flush();
+  }
+  function indent(el, by) {
+    const prev = el.previousElementSibling, to = Math.max(0, Math.min(lvl(el) + by, prev ? lvl(prev) + 1 : 0, MAX_INDENT)), d = to - lvl(el);
+    if (!d) return;
+    tree(el).forEach(x => setLvl(x, lvl(x) + d));
+    // Moving a block into a closed toggle opens it, so the block stays in view.
+    for (let x = el.previousElementSibling; x; x = x.previousElementSibling) if (lvl(x) < to) { if (x.dataset.c) { delete x.dataset.c; mark(x); } break; }
+    tidy(); flush();
+  }
+  /** Swaps a block, with what is under it, with its neighbour on the same level. */
+  function shift(el, dir) {
+    const group = tree(el);
+    if (dir < 0) {
+      let x = el.previousElementSibling;
+      while (x && lvl(x) > lvl(el)) x = x.previousElementSibling;
+      if (!x || lvl(x) < lvl(el)) return;
+      x.before(...group);
+    } else {
+      const next = group.at(-1).nextElementSibling;
+      if (!next || lvl(next) < lvl(el)) return;
+      tree(next).at(-1).after(...group);
+    }
+    tidy(); flush(); el.scrollIntoView({ block: 'nearest' });
+  }
+  function copy(el) {
+    // A page card is not copied: two cards would open the same page.
+    const list = tree(el).map(read).filter(b => b && b.t !== 'page').map(b => make(structuredClone(b)));
+    tree(el).at(-1).after(...list);
+    tidy(); showFiles(root); flush();
+  }
+  function remove(el) {
+    flush();
+    tree(el).forEach(x => x.remove());
+    tidy(); flush();
+    toast(t('removed'), t('undo'), undo);
+  }
+  const put = type => {
     const el = target();
     root.focus({ preventScroll: true });
     if (isText(el) && isEmpty(el)) { turn(el, type); caret(el, true); } else insert({ t: type }, true);
+  };
+  const attach = (accept, run) => () => pickFile(accept, async f => {
+    if (f.size > MAX_FILE) return toast(t('tooBig'));
+    try { await run(f); } catch (e) { console.error(e); toast(t('failed')); }
+  });
+  function ask(title, value, { area, check = x => x }, run) {
+    layer(`<h1>${esc(title)}</h1>${area ? `<textarea class="field" rows="3" maxlength="2000" spellcheck="false" aria-label="${esc(title)}">${esc(value)}</textarea>` : `<input class="field" maxlength="2000" value="${esc(value)}" aria-label="${esc(title)}" enterkeyhint="done">`}<button class="cta wide" data-l="ok">${t('save')}</button>`, {
+      act: { ok }, ready: b => { const i = $('.field', b); i.focus(); if (!area) i.onkeydown = e => e.key === 'Enter' && ok(); },
+    });
+    function ok() {
+      const v = check($('#layer .field').value.trim());
+      if (v) shut(() => run(v)); else toast(t('badInput'));
+    }
+  }
+  const address = x => webAddress(/^[a-z][a-z0-9+.-]*:/i.test(x) ? x : x && 'https://' + x);
+  const add = {
+    ...Object.fromEntries(TYPES.map(k => [k, () => put(k)])),
+    hr: () => insert({ t: 'hr' }, true),
+    toc: () => insert({ t: 'toc' }, true),
+    code: () => insert({ t: 'code', s: '' }, true),
+    eq: () => ask(t('eq'), '', { area: true }, s => insert({ t: 'eq', s }, true)),
+    web: () => ask(t('web'), '', { check: address }, u => insert({ t: 'web', u }, true)),
+    table: () => insert({ t: 'table', r: [['', ''], ['', ''], ['', '']] }, true),
+    draw: () => sketch(insert({ t: 'draw', d: { s: [] } })),
+    photo: () => pickFile('image/*', async f => { try { insert({ t: 'photo', f: await saveFile(await shrink(f)) }); } catch (e) { console.error(e); toast(t('badPhoto')); } }),
+    video: attach('video/*', async f => insert({ t: 'video', f: await saveFile(f) })),
+    // Kept as plain bytes, so an attached web page can never run inside Notti.
+    file: attach('*/*', async f => insert({ t: 'file', f: await saveFile(new Blob([f], { type: 'application/octet-stream' })), name: f.name.slice(0, 200), size: f.size })),
+    audio: record,
+    page: async () => { const n = newNote({ parent: note.id }); await saveNote(n); insert({ t: 'page', n: n.id }); go('#/n/' + n.id); $('.title').focus(); },
+    link: () => trigger('[['),
+  };
+  /** Types the signs that open the small menu. */
+  function trigger(signs) {
+    root.focus({ preventScroll: true });
+    if (!isText(block())) { const el = isText(target()) ? target() : root.lastElementChild; caret(el, true); }
+    const s = getSelection(), before = s.anchorNode.nodeType === 3 ? s.anchorNode.data.slice(0, s.anchorOffset) : '';
+    document.execCommand('insertText', false, (before && !/\s$/.test(before) ? ' ' : '') + signs);
+    typed();
   }
   function sketch(el) {
     flush();
@@ -150,7 +290,7 @@ export function editor(root, bar, note, { changed, go }) {
     layer('', {
       full: true,
       ready: box => openDrawing(box, b.d, note.title || t('draw'), () => { shown = JSON.stringify(blocks()); changed(JSON.parse(shown)); }, () => shut()),
-      closed: () => { if (!el.isConnected) return; if (shown !== before) { past.push(before); future = []; } if (b.d.s.length) { el.replaceWith(make(b)); } else el.remove(); tidy(); flush(); buttons(); },
+      closed: () => { if (!el.isConnected) return; if (shown !== before) { past.push(before); future = []; } if (b.d.s.length) { el.replaceWith(make(read(el))); } else el.remove(); tidy(); flush(); buttons(); },
     });
   }
   async function record() {
@@ -168,50 +308,102 @@ export function editor(root, bar, note, { changed, go }) {
       closed: () => { clearInterval(clock); if (rec.state !== 'inactive') rec.stop(); },
     });
   }
+
+  // ---- The menu of one block
+  const wide = (a, i, k) => `<button class="row" data-l="${a}">${ic(i, 22)}<span>${t(k)}</span></button>`;
+  const group = x => x ? `<div class="group">${x}</div>` : '';
+  /** Changes what a block holds, then draws it again. */
+  const redo_ = (el, f) => { const x = read(el); f(x); const next = make(x); el.replaceWith(next); tidy(); showFiles(next); flush(); last = next; };
+  async function fileOut(b) {
+    try { const blob = await getFile(b.f); if (blob) await download(blob, b.name); } catch (e) { console.error(e); toast(t('failed')); }
+  }
+  const clip = s => navigator.clipboard.writeText(s).then(() => toast(t('copied')), () => toast(t('failed')));
   function options(el) {
-    const b = el.data, isTable = b.t === 'table';
-    const change = f => () => shut(() => { const x = read(el); f(x.r); el.replaceWith(make(x)); tidy(); flush(); });
-    const button = (a, i, k) => `<button class="row" data-l="${a}">${ic(i, 22)}<span>${t(k)}</span></button>`;
-    layer(`<h1>${t(b.t)}</h1>${b.t === 'draw' ? button('edit', 'pencil-simple-line', 'edit') : ''}${isTable ? button('row', 'plus', 'addRow') + button('col', 'plus', 'addCol') + (el.querySelectorAll('tr').length > 1 ? button('rowx', 'minus', 'delRow') : '') + (el.querySelector('tr').cells.length > 1 ? button('colx', 'minus', 'delCol') : '') : ''}${button('del', 'trash', 'removeItem')}`, {
+    const b = el.data ? read(el) : null, type = el.dataset.t;
+    const cellNow = () => (lastCell && el.contains(lastCell) ? lastCell : [...el.querySelectorAll('td')].at(-1));
+    const at = type === 'table' ? { r: cellNow().parentElement.rowIndex, c: cellNow().cellIndex } : null;
+    const then = f => () => shut(f), edit = f => then(() => redo_(el, f));
+    const own = !b ? wide('turn', 'arrows-down-up', 'turnInto') + wide('colour', 'palette', 'colourT')
+      : type === 'draw' ? wide('edit', 'pencil-simple-line', 'edit')
+      : type === 'eq' ? wide('edit', 'pencil-simple-line', 'edit')
+      : type === 'code' ? wide('copy', 'copy', 'copyCode')
+      : type === 'photo' || type === 'video' ? wide('caption', 'text-t', 'caption')
+      : type === 'file' ? wide('get', 'download-simple', 'saveFile')
+      : type === 'web' ? wide('open', 'globe', 'openLink') + wide('address', 'link', 'editLink') + wide('caption', 'text-t', 'caption')
+      : type === 'table' ? wide('ra', 'plus', 'rowAbove') + wide('rb', 'plus', 'rowBelow') + wide('cl', 'plus', 'colLeft') + wide('cr', 'plus', 'colRight') + (b.r.length > 1 ? wide('rx', 'minus', 'delRow') : '') + (b.r[0].length > 1 ? wide('cx', 'minus', 'delCol') : '') + wide('head', 'table', 'headRow')
+      : '';
+    const moves = [['up', 'arrow-up'], ['down', 'arrow-down'], ['outdent', 'text-outdent'], ['indent', 'text-indent']].map(([k, i]) => `<button data-l="${k}" aria-label="${t(k)}">${ic(i, 22)}</button>`).join('');
+    layer(`<h1>${t(type)}</h1><div class="fmt">${moves}</div>${group(own)}${group((type === 'page' ? '' : wide('dup', 'copy', 'duplicate')) + wide('del', 'trash', 'removeItem'))}`, {
       act: {
-        edit: () => shut(() => sketch(el)),
-        row: change(r => r.push(r[0].map(() => ''))), col: change(r => r.forEach(x => x.push(''))),
-        rowx: change(r => r.pop()), colx: change(r => r.forEach(x => x.pop())),
-        del: () => shut(() => { flush(); el.remove(); tidy(); flush(); toast(t('removed'), t('undo'), undo); }),
+        up: then(() => shift(el, -1)), down: then(() => shift(el, 1)), indent: then(() => indent(el, 1)), outdent: then(() => indent(el, -1)),
+        dup: then(() => copy(el)), del: then(() => remove(el)),
+        turn: () => turnSheet(el), colour: () => colourSheet(el),
+        edit: then(() => type === 'draw' ? sketch(el) : ask(t('eq'), b.s, { area: true }, s => redo_(el, x => { x.s = s; }))),
+        copy: then(() => clip(b.s)),
+        caption: then(() => ask(t('caption'), b.cap || '', { check: x => x || ' ' }, v => redo_(el, x => { x.cap = v.trim(); if (!x.cap) delete x.cap; }))),
+        get: then(() => fileOut(b)), open: then(() => openLink(b.u)),
+        address: then(() => ask(t('web'), b.u, { check: address }, u => redo_(el, x => { x.u = u; }))),
+        ra: edit(x => x.r.splice(at.r, 0, x.r[0].map(() => ''))), rb: edit(x => x.r.splice(at.r + 1, 0, x.r[0].map(() => ''))),
+        cl: edit(x => x.r.forEach(r => r.splice(at.c, 0, ''))), cr: edit(x => x.r.forEach(r => r.splice(at.c + 1, 0, ''))),
+        rx: edit(x => x.r.splice(at.r, 1)), cx: edit(x => x.r.forEach(r => r.splice(at.c, 1))),
+        head: edit(x => { if (x.plain) delete x.plain; else x.plain = true; }),
       },
     });
   }
+  function turnSheet(el) {
+    layer(`<h1>${t('turnInto')}</h1><div class="grid2">${items.filter(([k]) => TYPES.includes(k)).map(([k, i]) => `<button class="row" data-l="${k}" aria-pressed="${k === el.dataset.t}">${ic(i, 22)}<span>${t(k)}</span></button>`).join('')}</div>`, {
+      act: Object.fromEntries(TYPES.map(k => [k, () => shut(() => turn(el, k))])),
+    });
+  }
+  function colourSheet(el) {
+    const now = el.dataset.k || '';
+    const one = (k, name) => `<button class="row" data-l="c" data-k_="${k}" aria-pressed="${k === now}"><i class="sw_" data-k="${k}">A</i><span>${esc(name)}</span></button>`;
+    layer(`<h1>${t('colourT')}</h1><div class="grid2">${one('', t('c.none'))}${COLOURS.map(c => one(c, t('c.' + c))).join('')}${COLOURS.map(c => one('bg-' + c, t('c.bg', { c: t('c.' + c) }))).join('')}</div>`, {
+      act: { c: b => shut(() => { const k = b.getAttribute('data-k_'); if (k) el.dataset.k = k; else delete el.dataset.k; flush(); }) },
+    });
+  }
 
-  // ---- The small menu: "/" adds something, "[[" links a note
-  const items = [['text', 'text-t'], ['h', 'text-h'], ['todo', 'check-square'], ['ul', 'list-bullets'], ['ol', 'list-numbers'], ['table', 'table'], ['draw', 'pencil-simple-line'], ['photo', 'image'], ['audio', 'microphone'], ['page', 'file-plus'], ['link', 'link'], ['quote', 'quotes'], ['hr', 'minus']];
+  // ---- The small menu: "/" adds something, "@" mentions a date or page, "[[" links a page
+  const GROUPS = [
+    ['basic', [['text', 'text-t'], ['h', 'text-h'], ['h2', 'text-h'], ['h3', 'text-h'], ['todo', 'check-square'], ['ul', 'list-bullets'], ['ol', 'list-numbers'], ['toggle', 'caret-right'], ['th', 'caret-right'], ['th2', 'caret-right'], ['th3', 'caret-right'], ['quote', 'quotes'], ['callout', 'lightbulb'], ['hr', 'minus'], ['page', 'file-plus'], ['link', 'link']]],
+    ['media', [['photo', 'image'], ['video', 'video-camera'], ['audio', 'microphone'], ['file', 'paperclip'], ['web', 'globe'], ['draw', 'pencil-simple-line']]],
+    ['advanced', [['table', 'table'], ['code', 'code'], ['eq', 'math-operations'], ['toc', 'list-dashes']]],
+  ];
+  const items = GROUPS.flatMap(([, list]) => list);
   const menu = document.createElement('div');
   menu.className = 'menu';
   menu.hidden = true;
   menu.setAttribute('role', 'listbox');
   root.after(menu);
   menu.onmousedown = e => e.preventDefault();
-  menu.onclick = e => { const b = e.target.closest('button'); if (b) choose(+b.dataset.i); };
+  menu.onclick = e => { const b = e.target.closest('button'); if (b) choose(+b.dataset.at); };
   function typed() {
     const s = getSelection(), n = s.anchorNode;
     pop = null;
     if (s.isCollapsed && n?.nodeType === 3 && isText(block())) {
-      const before = n.data.slice(0, s.anchorOffset), slash = /(?:^|\s)\/([\p{L} -]{0,16})$/u.exec(before), link = /\[\[([^\]\[]{0,40})$/.exec(before);
+      const before = n.data.slice(0, s.anchorOffset), slash = /(?:^|\s)\/([\p{L}\p{N} -]{0,16})$/u.exec(before), link = /\[\[([^\]\[]{0,40})$/.exec(before), at = /(?:^|\s)@([\p{L}\p{N} ]{0,24})$/u.exec(before);
       const has = (x, q) => x.toLowerCase().includes(q.toLowerCase());
-      if (link) pop = { n, from: before.length - link[1].length - 2, list: alive().filter(x => x.id !== note.id && has(titleOf(x), link[1])).sort((a, b) => b.updated - a.updated).slice(0, 8).map(x => ({ i: 'file-text', a: titleOf(x), run: () => linkTo(x) })) };
-      else if (slash) pop = { n, from: before.length - slash[1].length - 1, list: items.filter(([k]) => has(t(k), slash[1])).map(([k, i]) => ({ i, a: t(k), b: t(k + '.d'), run: add[k] })) };
-      if (slash && !link && !pop.list.length) pop = null;
+      const pages = q => alive().filter(x => x.id !== note.id && has(titleOf(x), q)).sort((a, b) => b.updated - a.updated).slice(0, 8).map(x => ({ i: 'file-text', a: titleOf(x), run: () => linkTo(x) }));
+      const days = q => [['today', 0], ['tomorrow', 1], ['yesterday', -1]].filter(([k]) => has(t(k), q)).map(([k, d]) => {
+        const day = new Date(); day.setDate(day.getDate() + d);
+        return { i: 'calendar-blank', a: t(k), b: dayText(day), run: () => dateTo(day) };
+      });
+      if (link) pop = { n, from: before.length - link[1].length - 2, list: pages(link[1]) };
+      else if (at) pop = { n, from: before.length - at[1].length - 1, list: [...days(at[1]), ...pages(at[1])] };
+      else if (slash) pop = { n, from: before.length - slash[1].length - 1, list: GROUPS.flatMap(([g, list]) => list.filter(([k]) => has(t(k), slash[1])).map(([k, i]) => ({ g: t(g), i, a: t(k), b: t(k + '.d'), run: add[k] }))) };
+      if (!link && pop && !pop.list.length) pop = null;
     }
     if (pop) { pop.on = 0; drawMenu(); } else menu.hidden = true;
   }
   function drawMenu() {
-    menu.innerHTML = pop.list.map((x, i) => `<button role="option" aria-selected="${i === pop.on}" data-i="${i}">${ic(x.i, 22)}<b>${esc(x.a)}</b>${x.b ? `<span>${esc(x.b)}</span>` : ''}</button>`).join('') || `<p>${t('noMatch')}</p>`;
+    menu.innerHTML = pop.list.map((x, i) => `${x.g && x.g !== pop.list[i - 1]?.g ? `<p class="mg">${esc(x.g)}</p>` : ''}<button role="option" aria-selected="${i === pop.on}" data-at="${i}">${ic(x.i, 22)}<b>${esc(x.a)}</b>${x.b ? `<span>${esc(x.b)}</span>` : ''}</button>`).join('') || `<p>${t('noMatch')}</p>`;
     menu.hidden = false;
     const r = getSelection().getRangeAt(0).getBoundingClientRect(), foot = innerHeight - bar.offsetHeight;
     const under = foot - r.bottom - 16, over = r.top - 70, down = under >= Math.min(260, over);
     menu.style.maxHeight = Math.min(340, down ? under : over) + 'px';
     menu.style.left = Math.max(12, Math.min(r.left - 12, innerWidth - menu.offsetWidth - 12)) + 'px';
     menu.style.top = down ? r.bottom + 8 + 'px' : r.top - 8 - menu.offsetHeight + 'px';
-    menu.children[pop.on]?.scrollIntoView({ block: 'nearest' });
+    menu.querySelector(`[data-at="${pop.on}"]`)?.scrollIntoView({ block: 'nearest' });
   }
   function choose(i) {
     const p = pop, x = p.list[i];
@@ -226,20 +418,30 @@ export function editor(root, bar, note, { changed, go }) {
     last = block() || last;
     x.run();
   }
-  function linkTo(n) {
-    const a = document.createElement('a'), after = document.createTextNode('\u00a0'), r = getSelection().getRangeAt(0);
-    a.dataset.note = n.id;
-    a.contentEditable = 'false';
-    a.textContent = titleOf(n);
+  function chip(el, text) {
+    const after = document.createTextNode('\u00a0'), r = getSelection().getRangeAt(0);
+    el.contentEditable = 'false';
+    el.textContent = text;
     r.insertNode(after);
-    r.insertNode(a);
+    r.insertNode(el);
     getSelection().collapse(after, 1);
     flush();
+  }
+  function linkTo(n) {
+    const a = document.createElement('a');
+    a.dataset.note = n.id;
+    chip(a, titleOf(n));
+  }
+  const dayText = d => new Intl.DateTimeFormat(lang.now, { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+  function dateTo(d) {
+    const x = document.createElement('time');
+    x.setAttribute('datetime', localDay(d));
+    chip(x, dayText(d));
   }
 
   // ---- Tools above the keyboard
   const tool = (a, i, k) => `<button data-e="${a}" aria-label="${t(k)}">${ic(i, 24)}</button>`;
-  bar.innerHTML = tool('add', 'plus', 'add') + tool('style', 'text-aa', 'style') + tool('todo', 'check-square', 'todo') + tool('photo', 'image', 'photo') + tool('draw', 'pencil-simple-line', 'draw') + tool('undo', 'arrow-u-up-left', 'undo') + tool('redo', 'arrow-u-up-right', 'redo');
+  bar.innerHTML = tool('add', 'plus', 'add') + tool('style', 'text-aa', 'style') + tool('at', 'at', 'mention') + tool('todo', 'check-square', 'todo') + tool('outdent', 'text-outdent', 'outdent') + tool('indent', 'text-indent', 'indent') + tool('photo', 'image', 'photo') + tool('draw', 'pencil-simple-line', 'draw') + tool('undo', 'arrow-u-up-left', 'undo') + tool('redo', 'arrow-u-up-right', 'redo') + tool('up', 'arrow-up', 'up') + tool('down', 'arrow-down', 'down') + tool('block', 'dots-three', 'blockMenu') + tool('hide', 'keyboard', 'hideKb');
   function buttons() {
     $('[data-e=undo]', bar).disabled = !past.length;
     $('[data-e=redo]', bar).disabled = !future.length;
@@ -257,7 +459,7 @@ export function editor(root, bar, note, { changed, go }) {
     soon();
   }
   function sheetAdd() {
-    layer(`<h1>${t('add')}</h1><div class="grid2">${items.map(([k, i]) => `<button class="row" data-l="${k}">${ic(i, 22)}<span>${t(k)}</span></button>`).join('')}</div>`, { act: Object.fromEntries(items.map(([k]) => [k, () => shut(add[k])])) });
+    layer(`<h1>${t('add')}</h1>${GROUPS.map(([g, list]) => `<h2>${t(g)}</h2><div class="grid2">${list.map(([k, i]) => wide(k, i, k)).join('')}</div>`).join('')}`, { act: Object.fromEntries(items.map(([k]) => [k, () => shut(add[k])])) });
   }
   function sheetStyle() {
     const s = getSelection(), r = s.rangeCount && root.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null, now = target()?.dataset.t;
@@ -274,49 +476,82 @@ export function editor(root, bar, note, { changed, go }) {
     if (a === 'photo' || a === 'draw') add[a]();
     if (a === 'undo') undo();
     if (a === 'redo') redo();
+    if (a === 'at') trigger('@');
+    if (a === 'indent' || a === 'outdent') indent(target(), a === 'indent' ? 1 : -1);
+    if (a === 'up' || a === 'down') shift(target(), a === 'up' ? -1 : 1);
+    if (a === 'block') options(target());
+    if (a === 'hide') document.activeElement.blur();
   };
 
   // ---- Typing
+  const code = () => { const a = getSelection().anchorNode; return (a?.nodeType === 1 ? a : a?.parentElement)?.closest('pre'); };
   root.addEventListener('beforeinput', e => {
+    if (e.target.tagName === 'INPUT') return;
     const b = block();
     if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); return e.inputType === 'historyUndo' ? undo() : redo(); }
     if (busy || !b) return;
-    if (cell()) { if (e.inputType === 'insertParagraph') { e.preventDefault(); document.execCommand('insertLineBreak'); } return; }
-    // Enter on an empty list item, or Backspace at its start, makes plain text again.
-    const s = getSelection(), plainAgain = isText(b) && b.dataset.t !== 'text' && s.isCollapsed;
-    if (plainAgain && e.inputType === 'insertParagraph' && isEmpty(b)) { e.preventDefault(); turn(b, 'text'); }
-    if (plainAgain && e.inputType === 'deleteContentBackward') {
-      const r = s.getRangeAt(0).cloneRange();
+    if (cell() || code()) { if (e.inputType === 'insertParagraph') { e.preventDefault(); document.execCommand('insertLineBreak'); } return; }
+    const s = getSelection();
+    if (!isText(b) || !s.isCollapsed) return;
+    // Enter on an empty block, or Backspace at its start, goes one level out, then back to plain text.
+    const special = b.dataset.t !== 'text';
+    if (e.inputType === 'insertParagraph' && isEmpty(b) && (special || lvl(b))) { e.preventDefault(); return lvl(b) ? indent(b, -1) : turn(b, 'text'); }
+    if (e.inputType === 'deleteContentBackward') {
+      const r = s.getRangeAt(0).cloneRange(), prev = b.previousElementSibling;
       r.setStart(b, 0);
-      if (!r.toString()) { e.preventDefault(); turn(b, 'text'); }
+      if (r.toString()) return;
+      if (special) { e.preventDefault(); turn(b, 'text'); }
+      else if (lvl(b)) { e.preventDefault(); indent(b, -1); }
+      else if (prev?.classList.contains('hid')) { e.preventDefault(); let x = prev; while (x && !x.dataset.c) x = x.previousElementSibling; if (x) fold(x); }
     }
   });
+  /** Enter copies the whole block. Sets what the new line really is. */
+  function split(b) {
+    const prev = b.previousElementSibling;
+    delete b.dataset.done; delete b.dataset.k;
+    if (!prev || !isText(prev)) return mark(b);
+    if (isEmpty(prev) && !isEmpty(b)) { turn(prev, 'text'); return mark(b); } // Enter at the start of a line
+    if (FOLDS.includes(prev.dataset.t)) {
+      if (prev.dataset.c) {
+        delete b.dataset.c;
+        const under = [];
+        for (let x = b.nextElementSibling; x && lvl(x) > lvl(prev); x = x.nextElementSibling) under.push(x);
+        if (under.length) { under.at(-1).after(b); caret(b); }
+      } else { b.dataset.t = 'text'; setLvl(b, lvl(prev) + 1); }
+    } else if (HEADS.includes(b.dataset.t) || b.dataset.t === 'quote' || b.dataset.t === 'callout') b.dataset.t = 'text';
+    mark(b);
+  }
   root.addEventListener('input', e => {
+    if (e.target.tagName === 'INPUT') return soon();
     if (busy) return;
     const b = block();
-    if (e.inputType === 'insertParagraph' && isText(b)) {
-      delete b.dataset.done;
-      if (b.dataset.t === 'h' || b.dataset.t === 'quote') b.dataset.t = 'text';
-      mark(b);
-    }
-    // "- ", "1. ", "[] ", "# " and "> " also work, for people who know them.
-    const m = b?.dataset.t === 'text' && e.data === ' ' && /^(#{1,3}|-|\*|1\.|\[ ?\]|>)[ \u00a0]/.exec(b.textContent), s = getSelection();
+    if (e.inputType === 'insertParagraph' && isText(b)) split(b);
+    // "- ", "1. ", "[] ", "# ", "> " and "\" " also work, for people who know them.
+    const m = b?.dataset.t === 'text' && e.data === ' ' && /^(#{1,3}|-|\*|1\.|\[ ?\]|>|["\u201c])[ \u00a0]/.exec(b.textContent), s = getSelection();
     if (m && s.anchorNode.nodeType === 3 && s.anchorOffset === m[0].length) {
       s.anchorNode.deleteData(0, m[0].length);
       if (!b.childNodes.length || isEmpty(b)) b.innerHTML = '<br>';
-      turn(b, { '-': 'ul', '*': 'ul', '1.': 'ol', '>': 'quote' }[m[1]] || (m[1][0] === '#' ? 'h' : 'todo'));
+      turn(b, { '-': 'ul', '*': 'ul', '1.': 'ol', '>': 'toggle', '"': 'quote', '\u201c': 'quote', '#': 'h', '##': 'h2', '###': 'h3' }[m[1]] || 'todo');
       caret(b);
+    }
+    if (b?.dataset.t === 'text' && (b.textContent === '```' || b.textContent === '---')) {
+      const made = b.textContent === '```' ? { t: 'code', s: '' } : { t: 'hr' };
+      b.textContent = '';
+      last = b;
+      return insert(made, true);
     }
     tidy(); typed(); soon();
   });
   root.addEventListener('paste', e => {
+    if (e.target.tagName === 'INPUT') return;
     e.preventDefault();
+    if (code()) return document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\r/g, ''));
     const lines = e.clipboardData.getData('text/plain').replace(/\r/g, '').split('\n');
     if (cell()) return document.execCommand('insertText', false, lines.join(' '));
     document.execCommand('insertText', false, lines[0]);
     const el = block();
     if (lines.length > 1 && el) {
-      const more = lines.slice(1).map(h => make({ t: isText(el) && el.dataset.t !== 'h' ? el.dataset.t : 'text', h: esc(h) }));
+      const more = lines.slice(1).map(h => make({ t: isText(el) && !HEADS.includes(el.dataset.t) ? el.dataset.t : 'text', h: esc(h), i: lvl(el) }));
       el.after(...more);
       caret(more.at(-1), true);
       more.at(-1).scrollIntoView({ block: 'nearest' });
@@ -333,20 +568,49 @@ export function editor(root, bar, note, { changed, go }) {
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && block()?.dataset.t === 'todo') { e.preventDefault(); tick(block()); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && block()?.hasAttribute('aria-expanded')) { e.preventDefault(); fold(block()); }
+    if (e.key === 'Tab' && !e.defaultPrevented && isText(block()) && !cell()) { e.preventDefault(); indent(block(), e.shiftKey ? -1 : 1); }
   });
-  // The tick box is the space on the left of a to-do. No keyboard opens when you tap it.
-  const box = e => { const b = e.target.closest?.('.b[data-t=todo]'); return b && e.clientX - b.getBoundingClientRect().left < 40 ? b : null; };
+  // The tick box, toggle arrow and callout icon are the space on the left. No keyboard opens when you tap it.
+  const box = e => { const b = e.target.closest?.('.b'); return b && (b.dataset.t === 'todo' || b.dataset.t === 'callout' || FOLDS.includes(b.dataset.t)) && e.clientX - b.getBoundingClientRect().left < 40 ? b : null; };
   root.addEventListener('mousedown', e => { if (box(e) || e.target.closest('[data-note],[data-e]')) e.preventDefault(); });
   root.addEventListener('click', e => {
     const b = box(e), link = e.target.closest('[data-note]'), act = e.target.closest('[data-e]')?.dataset.e;
-    if (b) return tick(b);
+    if (b?.dataset.t === 'todo') return tick(b);
+    if (b?.dataset.t === 'callout') return pickEmoji(b.dataset.emo, x => { b.dataset.emo = x || '💡'; flush(); });
+    if (b) return fold(b);
     if (link) { const n = notes.get(link.dataset.note); return n && !n.deleted ? go('#/n/' + n.id) : toast(t('noMatch')); }
     if (act === 'draw') sketch(e.target.closest('.b'));
     if (act === 'options') { last = e.target.closest('.b'); options(last); }
+    const own = act && e.target.closest('.b');
+    if (act === 'eq') ask(t('eq'), own.data.s, { area: true }, s => redo_(own, x => { x.s = s; }));
+    if (act === 'copy') clip(read(own).s);
+    if (act === 'get') fileOut(own.data);
+    if (act === 'open') openLink(own.data.u);
+    if (act === 'jump') {
+      const h = heads()[e.target.closest('[data-j]').dataset.j];
+      // Open the toggles above, so the heading is in view.
+      for (let x = h.previousElementSibling, at = lvl(h); x; x = x.previousElementSibling) if (lvl(x) < at) { at = lvl(x); if (x.dataset.c) fold(x); }
+      h.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+  });
+  // Hold a block to open its menu. While the keyboard is open, a hold selects text as usual.
+  let wasOut = false, lastCell = null;
+  root.addEventListener('pointerdown', () => { wasOut = !root.contains(document.activeElement); });
+  root.addEventListener('focusin', e => { if (e.target.tagName === 'TD') lastCell = e.target; });
+  root.addEventListener('contextmenu', e => {
+    const b = e.target.closest('.b');
+    if (!wasOut || !b || e.target.closest('a,input,audio,video')) return;
+    e.preventDefault();
+    document.activeElement.blur();
+    getSelection().removeAllRanges();
+    last = b;
+    options(b);
   });
   const moved = () => {
     if (!root.isConnected) return document.removeEventListener('selectionchange', moved);
-    const b = block();
+    const b = block(), td = cell();
+    if (td && root.contains(td)) lastCell = td;
     if (b && b !== last) { last = b; buttons(); }
     if (pop && getSelection().anchorNode !== pop.n) { pop = null; menu.hidden = true; }
   };

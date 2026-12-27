@@ -27,7 +27,7 @@ Status: approved. Steps 1 to 4 are in the first Android test app.
 New goal: an open-source app with Notion's features and layout. The first app (editor, drawing, covers, search) is the base. Each stage ends with a new APK, and pages are kept.
 
 1. Layout: Home, page tree, page actions, search, settings, dark mode (done, 0.2.0)
-2. Editor: all block types, keyboard toolbar
+2. Editor: block types, block menu, keyboard toolbar (done, 0.3.0; no columns, synced blocks, drag to move or web previews yet)
 3. Databases: properties, views, filter, sort, group, database templates, calendar week start
 4. Organising: template gallery, page history, import, export
 5. Online: sign-in, sync, encryption, share, publish, comments, members, inbox, notifications, editing together

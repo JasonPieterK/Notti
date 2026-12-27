@@ -13,6 +13,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Base64;
 import android.provider.MediaStore;
 import android.view.View;
 import android.view.ViewGroup;
@@ -44,7 +45,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net", START = "https://" + HOST + "/index.html";
     private static final Map<String, String> TYPES = Map.of("html", "text/html", "js", "text/javascript", "css", "text/css",
             "svg", "image/svg+xml", "wasm", "application/wasm", "webp", "image/webp", "woff2", "font/woff2", "txt", "text/plain");
-    private static final int PICK = 1, SAVE = 2, MIC = 3;
+    private static final int PICK = 1, SAVE = 2, MIC = 3, SAVE_FILE = 4;
 
     private WebView web;
     private ValueCallback<Uri[]> picked;
@@ -165,7 +166,8 @@ public class MainActivity extends Activity {
             finishPick(null);
             picked = done;
             boolean image = p.getAcceptTypes().length > 0 && p.getAcceptTypes()[0].startsWith("image/");
-            Intent get = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
+            boolean video = p.getAcceptTypes().length > 0 && p.getAcceptTypes()[0].startsWith("video/");
+            Intent get = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : video ? "video/*" : "*/*");
             Intent choose = Intent.createChooser(get, null);
             if (image && Build.VERSION.SDK_INT >= 29) {
                 try {
@@ -225,7 +227,10 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int code, int result, Intent data) {
         Uri uri = data == null ? null : data.getData();
         if (code == PICK) finishPick(result != RESULT_OK ? null : uri != null ? uri : photo);
-        if (code == SAVE && result == RESULT_OK && uri != null) new Thread(() -> copyBackup(uri)).start();
+        if ((code == SAVE || code == SAVE_FILE) && result == RESULT_OK && uri != null) {
+            String done = code == SAVE ? "backupDone" : "fileSaved";
+            new Thread(() -> copyBackup(uri, done)).start();
+        }
     }
 
     // ---- Backup: the page writes a private file in pieces, then the user chooses where the copy goes.
@@ -233,7 +238,7 @@ public class MainActivity extends Activity {
         return new File(getCacheDir(), "backup.json");
     }
 
-    private void copyBackup(Uri to) {
+    private void copyBackup(Uri to, String report) {
         boolean ok = false;
         try (InputStream in = new FileInputStream(backupFile()); OutputStream out = getContentResolver().openOutputStream(to, "wt")) {
             byte[] b = new byte[65536];
@@ -244,7 +249,7 @@ public class MainActivity extends Activity {
         }
         backupFile().delete();
         boolean done = ok;
-        runOnUiThread(() -> web.evaluateJavascript("backupDone(" + done + ")", null));
+        runOnUiThread(() -> web.evaluateJavascript(report + "(" + done + ")", null));
     }
 
     /** What the page can ask Android to do. */
@@ -278,6 +283,37 @@ public class MainActivity extends Activity {
             } catch (IOException e) {
                 return false;
             }
+        }
+
+        /** A piece of an attached file, as base64. */
+        @JavascriptInterface
+        public boolean bytesPart(String part) {
+            try (OutputStream out = new FileOutputStream(backupFile(), true)) {
+                out.write(Base64.decode(part, Base64.DEFAULT));
+                return true;
+            } catch (IOException | IllegalArgumentException e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void saveAs(String name) {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name);
+            runOnUiThread(() -> start(i, SAVE_FILE));
+        }
+
+        /** Opens a web address in the browser. Only web addresses, never other kinds of links. */
+        @JavascriptInterface
+        public void openLink(String address) {
+            Uri u = Uri.parse(address);
+            if (!"https".equals(u.getScheme()) && !"http".equals(u.getScheme())) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE));
+                } catch (ActivityNotFoundException e) {
+                    android.util.Log.w("Notti", "No browser");
+                }
+            });
         }
 
         @JavascriptInterface

@@ -62,7 +62,7 @@ try {
   await step('link, table, drawing, photo, voice', async () => {
     await p.locator('.b').last().click(); await p.keyboard.press('End');
     await p.keyboard.type('see [[eggs'); await p.locator('.menu button').first().click();
-    await tool('Add to this note'); await shot('08-add'); await p.locator('.sheet').getByText('Table').click();
+    await tool('Add to this note'); await shot('08-add'); await p.locator('.sheet').getByText('Table', { exact: true }).click();
     await p.waitForTimeout(150); await p.keyboard.type('Hotel'); await p.keyboard.press('Tab');
     await tool('Drawing');
     const b = await p.locator('.pad').boundingBox();
@@ -162,6 +162,75 @@ try {
     await home(); assert.equal(await p.locator('.phone .s-private .tree > li').count(), n + 1);
     await p.locator('.rc', { hasText: 'Japan plan' }).or(p.locator('.phone .tr a', { hasText: 'Japan plan' })).first().click().catch(async () => { await tap('Show pages inside Travel'); await p.locator('.phone .tr a', { hasText: 'Japan plan' }).click(); });
     await p.locator('.b[data-t=photo] img[src^=blob]').waitFor(); await p.locator('audio[src^=blob]').waitFor();
+  });
+  const fresh = async () => { await p.goto(url + '#/'); await p.reload(); await p.locator('.home').waitFor(); await make(); await p.locator('.title').waitFor(); await p.locator('.body > .b').first().click(); };
+  const type = s => p.keyboard.type(s);
+  const enter = () => p.keyboard.press('Enter');
+  const blocks = () => p.locator('.body > .b').evaluateAll(l => l.map(b => [b.dataset.t, +b.dataset.i || 0, b.innerText.trim()]));
+  const sheet = name => p.locator('.sheet').getByText(name, { exact: true }).click();
+  const slash = async (q, name) => { await type('/' + q); await p.locator('.menu button', { has: p.locator('b', { hasText: new RegExp(`^${name}$`) }) }).click(); };
+  await step('headings, toggles, indent', async () => {
+    await p.setViewportSize({ width: 390, height: 800 }); await fresh();
+    await type('# One'); await enter(); await type('## Two'); await enter(); await type('> Fold me'); await enter();
+    await type('inside'); await enter(); await type('also inside'); await enter(); await enter(); await type('outside');
+    assert.deepEqual(await blocks(), [['h', 0, 'One'], ['h2', 0, 'Two'], ['toggle', 0, 'Fold me'], ['text', 1, 'inside'], ['text', 1, 'also inside'], ['text', 0, 'outside']]);
+    const at = await p.locator('.b[data-t=toggle]').boundingBox();
+    await p.mouse.click(at.x + 10, at.y + 12);
+    assert.equal(await p.locator('.b.hid').count(), 2);
+    await p.locator('.b', { hasText: 'Fold me' }).click(); await p.keyboard.press('End'); await enter(); await type('next toggle');
+    // The new toggle comes after the hidden lines, which stay with the first one.
+    assert.deepEqual((await blocks()).slice(2), [['toggle', 0, 'Fold me'], ['text', 1, 'inside'], ['text', 1, 'also inside'], ['toggle', 0, 'next toggle'], ['text', 0, 'outside']]);
+    assert.equal(await p.locator('.b.hid').count(), 2);
+    await tool('Indent'); assert.equal((await blocks())[5][1], 1);
+    assert.equal(await p.locator('.b.hid').count(), 0, 'indenting into a closed toggle opens it');
+    await tool('Outdent'); await tool('Move up');
+    assert.deepEqual((await blocks()).map(b => b[2]), ['One', 'Two', 'next toggle', 'Fold me', 'inside', 'also inside', 'outside']);
+    await tool('Move down'); await tool('Block actions'); await shot('30-block-menu'); await sheet('Duplicate');
+    assert.equal(await p.locator('.body > .b', { hasText: 'next toggle' }).count(), 2);
+    await tool('Block actions'); await sheet('Remove'); await p.waitForTimeout(150);
+    await tool('Block actions'); await sheet('Turn into'); await sheet('Callout');
+    await tool('Block actions'); await sheet('Colour'); await shot('31-colours'); await p.locator('.sheet').getByText('Blue background').click(); await p.waitForTimeout(400);
+    await p.reload(); await p.locator('.b[data-t=callout][data-k=bg-blue]').waitFor();
+    // With the keyboard closed, a hold opens the block menu.
+    await p.locator('.b', { hasText: 'also inside' }).or(p.locator('.b', { hasText: 'One' })).first().click({ button: 'right' });
+    await p.locator('.sheet h1').waitFor(); await tap('Close');
+  });
+  await step('mention, code, equation, contents, web link, table', async () => {
+    await fresh();
+    await slash('table of', 'Table of contents'); await type('# Alpha'); await enter();
+    await type('see @tomor'); await p.locator('.menu button').first().click(); await p.locator('.body time').waitFor();
+    assert.equal(await p.locator('.toc button').innerText(), 'Alpha');
+    await enter(); await type('```'); await type('a < b'); await enter(); await type('  <b>x</b>');
+    assert.equal(await p.locator('.code pre').innerText(), 'a < b\n  <b>x</b>');
+    await p.locator('.body > .b').last().click(); await slash('equa', 'Equation'); await p.locator('.sheet .field').fill('E=mc^2'); await tap('Save');
+    await p.locator('.eq .katex').waitFor();
+    await p.locator('.body > .b').last().click(); await slash('web', 'Web link'); await p.locator('.sheet .field').fill('javascript:alert(1)'); await tap('Save');
+    await p.getByText('Check what you typed.').waitFor(); await p.locator('.sheet .field').fill('example.com/a'); await tap('Save');
+    await p.locator('.box small', { hasText: 'https://example.com/a' }).waitFor();
+    await p.locator('.body > .b').last().click(); await slash('table', 'Table');
+    await p.locator('td').first().click(); await type('A'); await p.locator('[data-t=table] .opt').click(); await sheet('Insert column right');
+    assert.equal(await p.locator('tr').first().locator('td').count(), 3);
+    await p.locator('[data-t=table] .opt').click(); await sheet('Header row on or off'); await p.locator('table.plain_').waitFor();
+    await p.locator('.note .scroll').evaluate(e => e.scrollTo(0, 0)); await shot('32-blocks');
+  });
+  await step('video and file, kept in a backup', async () => {
+    await p.locator('.body > .b').last().click();
+    let chooser = p.waitForEvent('filechooser'); await slash('file', 'File');
+    await (await chooser).setFiles({ name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<script>alert(1)</script>') });
+    await p.locator('.box b', { hasText: 'page.html' }).waitFor();
+    const [d] = await Promise.all([p.waitForEvent('download'), p.locator('.box', { hasText: 'page.html' }).click()]);
+    assert.equal(d.suggestedFilename(), 'page.html');
+    await p.locator('.body > .b').last().click(); chooser = p.waitForEvent('filechooser'); await slash('video', 'Video');
+    await (await chooser).setFiles({ name: 'v.webm', mimeType: 'video/webm', buffer: Buffer.alloc(64) });
+    await p.locator('video[src^=blob]').waitFor();
+    await p.locator('[data-t=video] .opt').click(); await sheet('Caption'); await p.locator('.sheet .field').fill('My clip'); await tap('Save');
+    await p.waitForTimeout(500); const before = await blocks(); await p.reload(); await p.locator('video[src^=blob]').waitFor();
+    assert.deepEqual(await blocks(), before); assert.equal(await p.locator('.cap').inputValue(), 'My clip');
+    await home(); await settings();
+    const [b] = await Promise.all([p.waitForEvent('download'), p.getByText('Save a backup', { exact: true }).click()]);
+    const file = JSON.parse(await readFile(await b.path()));
+    assert.ok(Object.values(file.files).some(v => v.startsWith('data:application/octet-stream;')));
+    assert.ok(!Object.values(file.files).some(v => v.startsWith('data:text/')));
   });
   await step('dark theme', async () => {
     await home(); await settings(); await p.getByLabel('Theme').selectOption('dark'); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('20-dark-settings');

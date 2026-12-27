@@ -84,3 +84,20 @@ export function pickFile(accept, run) {
   i.click();
 }
 export const quiet = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Gives a kept file back to the person. */
+export async function download(blob, name) {
+  if (window.Android) {
+    Android.backupStart();
+    for (let at = 0; at < blob.size; at += 3e5) {
+      const part = await new Promise((ok, no) => { const r = new FileReader; r.onload = () => ok(r.result.split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(blob.slice(at, at + 3e5)); });
+      if (!Android.bytesPart(part)) throw Error('no space');
+    }
+    return Android.saveAs(name);
+  }
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+export function openLink(u) {
+  if (window.Android) Android.openLink(u); else window.open(u, '_blank', 'noopener,noreferrer');
+}
