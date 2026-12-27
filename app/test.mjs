@@ -1,4 +1,5 @@
-// Checks the app in a phone-size browser. Run: node app/test.mjs [folder for screenshots]
+// Checks the app in a phone-size browser. Run: node app/test.mjs [folder for screenshots, or ""] [part: 1 or 2]
+// The two parts do not need each other, so they can run at the same time.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
@@ -6,7 +7,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import * as T from './web/transfer.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const root = new URL('./web/', import.meta.url), shots = process.argv[2];
+const root = new URL('./web/', import.meta.url), shots = process.argv[2], part = +process.argv[3] || 0;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const server = createServer(async (q, r) => {
   const p = new URL(q.url, 'http://x').pathname.slice(1) || 'index.html';
@@ -14,33 +15,39 @@ const server = createServer(async (q, r) => {
 }).listen(0);
 const url = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
-const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, locale: 'en-US', permissions: ['microphone'] });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, locale: 'en-US', permissions: ['microphone'], reducedMotion: 'reduce' }); // movement has its own test, motion.test.mjs
 ctx.setDefaultTimeout(6000);
 const p = await ctx.newPage(), problems = [];
 p.on('pageerror', e => problems.push(e.stack)); p.on('console', m => m.type() === 'error' && problems.push(m.text()));
-const shot = async n => { await p.waitForTimeout(450); if (shots) await p.screenshot({ path: `${shots}/${n}.png` }); };
+const shot = async n => { await p.waitForTimeout(shots ? 450 : 100); if (shots) await p.screenshot({ path: `${shots}/${n}.png` }); };
 const tap = name => p.getByRole('button', { name, exact: true }).click();
 const back = async () => { await p.goBack(); await p.waitForTimeout(150); };
 const tool = name => p.locator('.bar').getByRole('button', { name, exact: true }).click();
 const body = () => p.locator('.body > .b').evaluateAll(l => l.map(b => [b.dataset.t, b.innerText.trim()]));
-const step = async (name, f) => { try { await f(); console.log('ok  ', name); } catch (e) { if (shots) await p.screenshot({ path: `${shots}/FAIL.png` }); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
+let now = 1;
+const step = async (name, f) => { if (part && part !== now) return; try { await f(); console.log('ok  ', name); } catch (e) { if (shots) await p.screenshot({ path: `${shots}/FAIL.png` }); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
 
 try {
   await step('introduction', async () => {
     await p.goto(url);
     await shot('01-welcome');
     await tap('Indonesia'); await p.getByText('Catat sekarang.').waitFor(); await tap('English');
-    await tap('Get started'); await tap('Shopping'); await tap('Trips'); await shot('02-topics');
-    await tap('Add 2 starter notes');
-    await p.locator('.wr').fill('Eggs and <b>shallots</b>');
-    await p.goBack(); await p.getByText('What will you write?').waitFor(); await tap('Add 2 starter notes');
-    assert.equal(await p.locator('.wr').inputValue(), 'Eggs and <b>shallots</b>');
+await tap('Get started');
+    await p.locator('.nm').fill('Mia <b>'); await shot('02-name'); await tap('Continue');
+    await p.getByText('What is Notti for, Mia <b>?').waitFor(); await tap('Study'); await tap('Trips'); await tap('Journal'); await shot('02-uses'); await tap('Continue');
+    assert.equal(await p.locator('.qs').count(), 2, 'at most two questions');
+    await tap('Biology'); await tap('Maths'); await tap('Maths'); await p.locator('.own .field').first().fill('Chemistry <i>'); await p.keyboard.press('Enter');
+    await p.locator('.own .field').last().fill('Kyoto'); await shot('02-more');
+    await tap('Continue'); await tap('Sky blue'); await shot('02-look'); assert.equal(await p.locator('html').getAttribute('data-accent'), 'sky');
+    await p.goBack(); await p.getByText('Which subjects?').waitFor(); await tap('Kyoto'); await tap('Kyoto').catch(() => {}); // a word can be taken out
+    await p.locator('.own .field').last().fill('Kyoto'); await tap('Continue'); await tap('Continue');
+    await p.locator('.opn button').nth(1).click(); await shot('02-open'); assert.equal(await p.locator('.opn [aria-pressed=true]').count(), 1); await p.locator('.opn button').first().click(); await tap('Continue');
     await p.locator('.wr').fill('Eggs and shallots for Sunday'); await shot('03-first-note');
     await p.waitForTimeout(100); await p.reload(); // a closed app keeps the text
     assert.equal(await p.locator('.wr').inputValue(), 'Eggs and shallots for Sunday');
-    await tap('Save note'); await tap('Cover: shopping'); await tap('Sticker: egg'); await shot('04-decorate'); await tap('Done');
-    await p.locator('.rc').nth(2).waitFor(); assert.equal(await p.locator('.rc').count(), 3);
-    assert.equal(await p.locator('.phone .tree > li').count(), 3);
+    await tap('Save note'); await p.locator('.hi', { hasText: 'Mia <b>' }).waitFor();
+    // Study with two subjects, Trips with Kyoto, Journal with its usual page, and the note
+    assert.deepEqual(await p.locator('.phone .tr a span').allInnerTexts(), ['Study', 'Biology', 'Chemistry <i>', 'Trips', 'Kyoto', 'Journal', 'Daily journal', 'Eggs and shallots for Sunday']);
     await shot('05-home');
   });
   await step('editor', async () => {
@@ -132,7 +139,7 @@ try {
     const n = (await rows()).length; await make(); await back(); assert.equal((await rows()).length, n);
     await tap('Inbox'); await p.getByText('You are all caught up').waitFor(); await shot('14-inbox'); await tap('Home');
   });
-  await step('starter from a new page', async () => { await make(); await tap('Recipes'); assert.equal((await body())[0][1], 'What you need'); await tool('Undo'); await back(); });
+  await step('starter from a new page', async () => { await make(); await p.locator('.use').getByRole('button', { name: /Trip plan/ }).click(); assert.equal((await body())[1][1], 'Bookings'); await tool('Undo'); await back(); });
   await step('folders from version 0.1 become pages', async () => {
     await home();
     await p.evaluate(() => new Promise(ok => {
@@ -151,7 +158,7 @@ try {
     await home(); const n = await p.locator('.phone .s-private .tree > li').count();
     await settings(); await shot('15-settings');
     const [d] = await Promise.all([p.waitForEvent('download'), p.getByText('Save a backup', { exact: true }).click()]); const file = await d.path();
-    await p.getByText('Delete all pages', { exact: true }).click(); await tap('Delete everything'); await p.locator('.phone .row.add').waitFor(); assert.equal(await p.locator('.tr').count(), 0); await shot('17-empty');
+    await p.getByText('Delete all pages', { exact: true }).click(); await tap('Delete everything'); await p.getByText('Write your first note').waitFor(); assert.equal(await p.locator('.phone .tr').count(), 0); await shot('17-empty');
     await settings();
     // A backup from a stranger must not run code.
     const evil = JSON.parse(await readFile(file)); evil.notes.push({ id: 'evil', title: '<img src=x onerror=alert(1)>', updated: 1, icon: '<img src=x>', font: '"><script>', cover: 'art:"><script>', blocks: [{ t: 'text', h: '<img src=x onerror=alert(1)><b onclick=alert(1)>hi</b>' }, { t: 'draw', d: { s: [{ k: 'pen', c: '"><script>', p: [1, 2, 'x', 4] }] } }] });
@@ -170,6 +177,8 @@ try {
   const blocks = () => p.locator('.body > .b').evaluateAll(l => l.map(b => [b.dataset.t, +b.dataset.i || 0, b.innerText.trim()]));
   const sheet = name => p.locator('.sheet').getByText(name, { exact: true }).click();
   const slash = async (q, name) => { await type('/' + q); await p.locator('.menu button', { has: p.locator('b', { hasText: new RegExp(`^${name}$`) }) }).click(); };
+  now = 2;
+  if (part === 2) { await p.goto(url); await tap('Get started'); await tap('Skip'); await p.getByText('Write your first note').waitFor(); }
   await step('headings, toggles, indent', async () => {
     await p.setViewportSize({ width: 390, height: 800 }); await fresh();
     await type('# One'); await enter(); await type('## Two'); await enter(); await type('> Fold me'); await enter();
@@ -307,18 +316,19 @@ try {
   const grab = async f => { const [d] = await Promise.all([p.waitForEvent('download'), f()]); return { name: d.suggestedFilename(), bytes: new Uint8Array(await readFile(await d.path())) }; };
   const text = f => new TextDecoder().decode(f.bytes);
   const side = async name => { await tap('Workspace menu'); await sheet(name); };
-  const pick = name => p.locator('.scroll.plain .row', { hasText: name }).first().click();
+  const pick = name => p.locator('.tcs:not(.side) .tc', { hasText: name }).first().click();
   const action = async name => { await tap('More'); await sheet(name); };
   await step('templates: gallery and your own', async () => {
     await home(); await side('Templates'); await p.getByText('To make your own').waitFor(); await shot('50-templates');
-    await pick('Class notes'); await shot('51-template'); await tap('Use template'); await p.locator('.body .b[data-t=table]').waitFor();
+    await p.locator('.flt_').getByText('Work', { exact: true }).click(); assert.equal(await p.locator('.tc').count(), 4); await shot('50-work'); await pick('Tasks'); await shot('51-database'); await tap('Close'); await p.locator('.flt_').getByText('All', { exact: true }).click();
+    await pick('Class notes'); await shot('51-template'); await tap('Use template'); await p.locator('.note .body .b[data-t=table]').waitFor();
     assert.equal(await p.locator('.title').inputValue(), 'Class notes');
     await action('Save as page template'); await p.getByText('Template saved').waitFor();
     await home(); assert.equal((await rows()).filter(x => x === 'Class notes').length, 1, 'a template is not a page in the tree');
-    await side('Templates'); await pick('Reading list'); await tap('Use template'); await p.locator('.dbpage .vbar').waitFor();
+    await side('Templates'); await pick('Reading list'); await tap('Use template'); await p.locator('.dbpage .rn', { hasText: 'The Little Prince' }).waitFor();
     await home(); await side('Templates'); await pick('Class notes'); await tap('Rename');
     await p.locator('.sheet .field').fill('Lecture'); await p.keyboard.press('Enter'); await pick('Lecture');
-    await tap('Use template'); await p.locator('.body .b[data-t=table]').waitFor();
+    await tap('Use template'); await p.locator('.note .body .b[data-t=table]').waitFor();
     await home(); await side('Templates'); await pick('Lecture'); await tap('Remove'); await tap('Remove'); await p.getByText('To make your own').waitFor();
   });
   await step('page history', async () => {
@@ -380,7 +390,7 @@ try {
     await home(); await settings();
     await p.getByLabel('Your name').fill('Sam'); await p.getByLabel('Workspace name').fill('Home office'); await p.getByLabel('Workspace name').blur();
     const set = async (label, v) => p.getByLabel(label, { exact: true }).selectOption(v);
-    await set('Text size', 'l'); await set('Date format', 'ymd'); await set('Open at start', 'last'); await shot('62-settings');
+    await tap('Leaf green'); assert.equal(await p.locator('html').getAttribute('data-accent'), 'leaf'); await set('Text size', 'l'); await set('Date format', 'ymd'); await set('Open at start', 'last'); await shot('62-settings');
     assert.equal(await p.locator('html').getAttribute('data-size'), 'l');
     const photo = p.waitForEvent('filechooser'); await tap('Choose your photo'); await (await photo).setFiles(new URL('art/cat.webp', root).pathname); await p.locator('.face img[src^=blob]').waitFor();
     await p.reload(); await p.locator('.face img[src^=blob]').waitFor();

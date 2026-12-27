@@ -4,25 +4,28 @@ Goal: a new user saves one real note in under a minute and sees it on the home s
 
 ## Flow
 
-| # | Screen | User does | Why it is there |
+| # | Screen | User does | What it changes |
 |---|---|---|---|
-| 1 | Welcome | Chooses English or Indonesian, taps Get started | Says what Notti is in two lines |
-| 2 | What will you write? | Picks any topics | Starter notes prevent a blank home screen |
-| 3 | What do you need to remember? | Writes one real note, or taps an example | This is quick capture, the main use of Notti |
-| 4 | Make it yours | Picks a cover and a sticker | Shows the playful side. It is optional |
-| 5 | Home | Sees the note and the starter notes | One tip points at the new-note button |
-| Later | Sync offer | Signs in, or keeps notes on the device | Appears after the third saved note, not before |
+| 1 | Welcome | Chooses English or Indonesian, taps Get started | Language |
+| 2 | Name | Types a name | The greeting on Home |
+| 3 | What is Notti for? | Picks any of six uses | Which groups of pages are made, "For you" in Templates, the ideas on a new page |
+| 4 | Tell me a little more | Answers one question for each of the first two uses, or types own words | Each answer becomes a page, for example "Biology" |
+| 5 | Make it yours | Picks a colour and a theme | The whole app, at once |
+| 6 | Where should Notti open? | Picks Home, Today or Last page | The start screen |
+| 7 | What do you need to remember? | Writes one real note, or taps an example | The first note |
+| - | Home | Watches the pages arrive one by one | These are the real pages, not a fake loading screen |
+| Later | Sync offer | Signs in, or keeps notes on the device | Appears after the third saved note, not before (not built yet) |
 
-Mockups: `design/mockups/5-onboarding-start.png`, `6-onboarding-finish.png`, `7-onboarding-desktop.png`.
+The mockups in `design/mockups/5` to `7` show the older flow.
 
 ## Rules
 
-- Skip is on steps 2, 3 and 4. It goes to Home. With no notes, Home shows "Write your first note".
+- Skip is on steps 2 to 7. It goes to Home and uses the answers given so far. With no notes, Home shows "Write your first note".
 - A note is saved on the device as the user types. Skip or a closed tab does not lose the text.
 - Going back keeps earlier choices.
-- "I have an account" opens sign-in, then loads the synced notes and skips steps 2 to 4.
+- "I have an account" opens sign-in, then loads the synced notes and skips steps 2 to 7.
 - Language starts from the browser setting. The user can change it on screen 1 or in settings.
-- With no topic picked, the button on step 2 says "Continue".
+- With no use picked on step 3, step 4 is skipped.
 - Starter notes are normal notes. The user can change or delete them.
 - Onboarding shows once per device. The user can open it again from settings.
 - The sync offer shows once. After "Not now", sync stays in settings.

@@ -10,9 +10,10 @@ export const HEADS = ['h', 'h2', 'h3', 'th', 'th2', 'th3'];
 export const COLOURS = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'];
 export const MAX_INDENT = 6;
 export const notes = new Map();
+export const ACCENTS = ['', 'tomato', 'egg', 'leaf', 'sky', 'plum', 'berry'];
 export const FONTS = ['', 'serif', 'mono'];
 // `folders` is only read to turn the folders of version 0.1 into pages.
-export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, name: '', photo: '', space: '', spaceIcon: '', dates: 'auto', textSize: 'm', start: 'home', last: '', intro: false, tip: false, ob: null };
+export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, name: '', photo: '', space: '', spaceIcon: '', dates: 'auto', textSize: 'm', start: 'home', last: '', accent: '', uses: [], intro: false, tip: false, ob: null };
 export const events = { failed: () => {}, saved: () => {} };
 /** A date the way the person chose in Settings. `utc` for plain days such as 2026-04-20. */
 export function dateText(ms, lang, utc = false) {

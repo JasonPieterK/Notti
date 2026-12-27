@@ -37,7 +37,7 @@ const sent = [];
 
 const browser = await chromium.launch(), problems = [];
 async function device() {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, locale: 'en-US' });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, locale: 'en-US', reducedMotion: 'reduce' });
   ctx.setDefaultTimeout(8000);
   await ctx.route('**/config.js', r => r.fulfill({ contentType: 'text/javascript', body: `export const SERVER = '${API}';` }));
   ctx.on('request', q => sent.push(q.postDataBuffer()?.toString('latin1') || ''));
