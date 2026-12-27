@@ -18,18 +18,18 @@ Status: approved. Steps 1 to 4 are in the first Android test app.
 | Limits | None shown. A hidden guard slows extreme use |
 | Sign-in | Google, GitHub, email code |
 | Languages | English, Indonesian |
-| Settings | Grouped, with an Advanced tab |
-| Look | Notion layout, Paper background (`#F6F2E7`), yellow for main buttons and selected items, round shapes, hand-drawn art. Home uses staggered note cards |
+| Settings | One page with grouped sections |
+| Look | Same layout as Notion, so Notion users know it. Name, logo and art are Notti's own. Paper background (`#F6F2E7`) with yellow in light mode; neutral dark mode |
+| Not wanted | AI chat, meeting notes, automations |
 
 ## Build order
 
-Launch comes after step 8.
+New goal: an open-source app with Notion's features and layout. The first app (editor, drawing, covers, search) is the base. Each stage ends with a new APK, and pages are kept.
 
-1. Design screens (done)
-2. Editor: blocks, slash menu, tables, quick capture, offline (done)
-3. Organizing: folders, subpages, tags, backlinks, daily notes, templates (done)
-4. Apple Notes set: drawing tools, media, covers, stickers (done, without scanning and locked notes)
-5. Databases, canvas, graph view
-6. Sync, sign-in, encryption, recovery
-7. Editing together, web share links, on-device AI search
-8. Hidden guard, language check, security and load tests
+1. Layout: Home, page tree, page actions, search, settings, dark mode (done, 0.2.0)
+2. Editor: all block types, keyboard toolbar
+3. Databases: properties, views, filter, sort, group, database templates, calendar week start
+4. Organising: template gallery, page history, import, export
+5. Online: sign-in, sync, encryption, share, publish, comments, members, inbox, notifications, editing together
+
+Launch comes after stage 5.
