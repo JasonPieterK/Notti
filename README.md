@@ -14,5 +14,6 @@ Status: Android test app 0.1.0. Sync and sign-in are not built yet.
 - `design/source/`: code that draws the screens. Run `npm install`, then `npm run build`
 - `docs/plan.md`: decisions and build order
 - `docs/onboarding.md`: what a new user sees first
+- `docs/mascot.md`: plan for the animal in the logo
 
 ![Home screen](design/mockups/2-home-desktop.png)

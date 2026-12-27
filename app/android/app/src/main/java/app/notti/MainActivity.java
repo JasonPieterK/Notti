@@ -2,9 +2,11 @@ package app.notti;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -50,6 +52,17 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         open();
+        checkWebView();
+    }
+
+    /** An old Android System WebView cannot run the page, so tell the user instead of showing an empty screen. */
+    private void checkWebView() {
+        PackageInfo p = WebView.getCurrentWebViewPackage();
+        if (p == null || p.versionName == null) return;
+        String major = p.versionName.split("\\.")[0];
+        if (major.matches("\\d+") && Integer.parseInt(major) < 102) {
+            new AlertDialog.Builder(this).setMessage(R.string.old_webview).setPositiveButton(android.R.string.ok, null).show();
+        }
     }
 
     private void open() {
