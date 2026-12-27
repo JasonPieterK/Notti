@@ -21,14 +21,14 @@ let db, core;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const write = (store, fn) => new Promise((ok, no) => {
   const tx = db.transaction(store, 'readwrite');
-  fn(tx.objectStore(store));
+  fn(Array.isArray(store) ? tx : tx.objectStore(store));
   tx.oncomplete = ok;
   tx.onabort = tx.onerror = () => no(tx.error);
 }).catch(e => { console.error(e); events.failed(); throw e; });
 
 export async function load() {
-  const open = indexedDB.open('notti', 1);
-  open.onupgradeneeded = () => ['notes', 'files', 'kv'].forEach(s => open.result.createObjectStore(s));
+  const open = indexedDB.open('notti', 2);
+  open.onupgradeneeded = () => ['notes', 'files', 'kv', 'history'].forEach(s => open.result.objectStoreNames.contains(s) || open.result.createObjectStore(s));
   db = await req(open);
   navigator.storage?.persist?.();
   core = (await WebAssembly.instantiate(await (await fetch('core.wasm')).arrayBuffer())).instance.exports;
@@ -49,15 +49,48 @@ export function newNote(x = {}) {
 export async function saveNote(n) {
   notes.set(n.id, n);
   index(n);
-  await write('notes', s => s.put(n, n.id));
+  await write(['notes', 'history'], tx => {
+    const s = tx.objectStore('notes');
+    s.get(n.id).onsuccess = e => {
+      const old = e.target.result; // what is on the device now, before this save
+      if (old && !n.tpl && !isBlank(old) && content(old) !== content(n)) keepVersion(tx, old);
+      s.put(n, n.id);
+    };
+  });
 }
+
+// ---- Page history: the page as it was, at most one version for each 10 minutes of editing
+const PARTS = ['title', 'blocks', 'icon', 'cover', 'vals', 'db'];
+const content = n => JSON.stringify(PARTS.map(k => n[k] ?? null));
+const rangeOf = id => IDBKeyRange.bound(`${id}:`, `${id}:\uffff`);
+const timeOf = key => +key.slice(key.lastIndexOf(':') + 1);
+function keepVersion(tx, old, force) {
+  const h = tx.objectStore('history');
+  h.getAllKeys(rangeOf(old.id)).onsuccess = e => {
+    const keys = e.target.result, now = Date.now();
+    if (!force && keys.length && now - timeOf(keys.at(-1)) < 6e5) return;
+    h.put({ at: old.updated, ...Object.fromEntries(PARTS.flatMap(k => old[k] === undefined ? [] : [[k, old[k]]])) }, `${old.id}:${String(now).padStart(15, '0')}`);
+    keys.filter((k, i) => now - timeOf(k) > 30 * 864e5 || i <= keys.length - 50).forEach(k => h.delete(k));
+  };
+}
+/** Older versions of a page, newest first. */
+export const versions = async id => (await req(db.transaction('history').objectStore('history').getAll(rangeOf(id)))).reverse();
+/** Puts an older version back. The page as it is now becomes a version first. */
+export async function restoreVersion(n, v) {
+  await write(['history'], tx => keepVersion(tx, n, true));
+  const { at, ...parts } = structuredClone(v);
+  Object.assign(n, parts, { updated: Date.now() });
+  await saveNote(n);
+}
+
 export async function erase(id) {
   notes.delete(id);
   call('remove', id);
   await write('notes', s => s.delete(id));
+  await write('history', s => s.delete(rangeOf(id)));
 }
 export async function eraseAll() {
-  for (const s of ['notes', 'files']) await write(s, x => x.clear());
+  for (const s of ['notes', 'files', 'history']) await write(s, x => x.clear());
   for (const id of notes.keys()) call('remove', id);
   notes.clear();
   prefs.folders = [];
@@ -72,7 +105,7 @@ function call(fn, text) {
   return core[fn](p, b.length);
 }
 function index(n) {
-  if (n.deleted) call('remove', n.id);
+  if (n.deleted || n.tpl) call('remove', n.id); // templates are not pages you search
   else call('put', JSON.stringify({ id: n.id, title: n.title, tags: tagsOf(n).join(' '), body: `${plain(n)}\n${values(n).join(' ')}` }));
 }
 export function search(q) {
@@ -128,7 +161,7 @@ export function asText(n) {
 }
 export const titleOf = n => n ? n.title.trim() || plain(n).split('\n')[0].slice(0, 80) || t('untitled') : t('untitled');
 export const tagsOf = n => [...new Set([...plain({ blocks: n.blocks.filter(b => !['code', 'eq', 'web', 'file'].includes(b.t)) }).matchAll(/(?:^|\s)#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu)].map(m => m[1].toLowerCase()))];
-export const alive = () => [...notes.values()].filter(n => !n.deleted);
+export const alive = () => [...notes.values()].filter(n => !n.deleted && !n.tpl);
 export const live = id => { const n = notes.get(id); return n && !n.deleted ? n : null; };
 /** The page this page is inside. A loop from a bad backup counts as no parent, so no page gets lost. */
 export function parentOf(n) {
@@ -136,7 +169,7 @@ export function parentOf(n) {
   for (let p = first; p; p = live(p.parent)) { if (seen.has(p.id)) return null; seen.add(p.id); }
   return first;
 }
-export const childrenOf = id => alive().filter(n => n.parent === id && parentOf(n)).sort((a, b) => a.created - b.created);
+export const childrenOf = id => [...notes.values()].filter(n => !n.deleted && n.parent === id && parentOf(n)).sort((a, b) => a.created - b.created);
 /** Every page inside a page, deleted ones too. */
 export function inside(id) {
   const out = [], seen = new Set([id]);
@@ -178,17 +211,21 @@ export async function restorePage(n) {
 export async function eraseTree(n) {
   for (const x of [n, ...inside(n.id).filter(x => x.deleted === n.deleted)]) await erase(x.id);
 }
-export async function duplicate(n, title, parent = n.parent, seen = new Set()) {
+export async function duplicate(n, title, parent = n.parent, seen = new Set(), tpl = '') {
   seen.add(n.id);
   const x = newNote({ ...structuredClone(n), id: uid(), title, parent, created: Date.now(), updated: Date.now(), day: '', pin: false, starter: false });
+  if (tpl) x.tpl = tpl; else delete x.tpl;
   for (const [i, b] of x.blocks.entries()) {
     const child = (b.t === 'page' || b.t === 'db') && live(b.n);
-    if (child && child.parent === n.id && !seen.has(child.id)) x.blocks[i] = { ...b, n: (await duplicate(child, child.title, x.id, seen)).id };
+    if (child && child.parent === n.id && !seen.has(child.id)) x.blocks[i] = { ...b, n: (await duplicate(child, child.title, x.id, seen, tpl)).id };
   }
-  if (n.db) for (const row of childrenOf(n.id)) if (!seen.has(row.id)) await duplicate(row, row.title, x.id, seen);
+  if (n.db) for (const row of childrenOf(n.id)) if (!seen.has(row.id)) await duplicate(row, row.title, x.id, seen, tpl);
   await saveNote(x);
   return x;
 }
+// ---- Your own templates: kept as hidden copies of pages, so backups and photos work for them too
+export const ownTemplates = () => [...notes.values()].filter(n => n.tpl && !n.deleted && !n.parent).sort((a, b) => a.created - b.created);
+export const saveTemplate = n => duplicate(n, n.title, '', new Set(), titleOf(n));
 async function foldersToPages(list) {
   if (!list.length) return;
   for (const f of list) {
@@ -218,9 +255,10 @@ export function showFiles(root) {
   });
 }
 const inVals = v => Object.values(v || {}).map(x => x?.f);
-const filesOf = n => [...n.blocks.map(b => b.f), ...inVals(n.vals), ...(n.db?.templates || []).flatMap(x => [...inVals(x.vals), ...(x.blocks || []).map(b => b.f)]), n.cover.startsWith('file:') && n.cover.slice(5)].filter(Boolean);
+const filesOf = n => [...(n.blocks || []).map(b => b.f), ...inVals(n.vals), ...(n.db?.templates || []).flatMap(x => [...inVals(x.vals), ...(x.blocks || []).map(b => b.f)]), n.cover?.startsWith('file:') && n.cover.slice(5)].filter(Boolean);
 async function dropUnusedFiles() {
-  const used = new Set([...notes.values()].flatMap(filesOf));
+  const old = await req(db.transaction('history').objectStore('history').getAll());
+  const used = new Set([...notes.values(), ...old].flatMap(filesOf));
   for (const id of await req(db.transaction('files').objectStore('files').getAllKeys())) if (!used.has(id)) await write('files', s => s.delete(id));
 }
 export async function usage() {
@@ -316,6 +354,7 @@ export function fixNote(n) {
   const blocks = n.blocks.map(fixBlock).filter(Boolean);
   const cover = str(n.cover, 80), [kind, ref] = cover.split(':');
   return newNote({
+    ...(n.tpl && typeof n.tpl === 'string' && { tpl: n.tpl.slice(0, 200) }),
     ...(n.db && typeof n.db === 'object' && { db: fixDb(n.db) }), ...(n.vals && typeof n.vals === 'object' && { vals: fixVals(n.vals) }),
     id: n.id, title: str(n.title, 500), blocks: blocks.length ? blocks : [{ t: 'text', h: '' }],
     cover: (kind === 'art' && ARTS.includes(ref)) || (kind === 'file' && id(ref)) ? cover : '',

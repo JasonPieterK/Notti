@@ -1,9 +1,11 @@
 import { t, count, lang, setLang, topics, template } from './i18n.js';
 import * as st from './store.js';
-import { $, ic, layer, shut, closedByBack, toast, row, confirmSheet, localDay, when, pickFile } from './ui.js';
+import { $, ic, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile } from './ui.js';
 import { editor, shrink } from './editor.js';
 import { drawing } from './draw.js';
-import { databaseView, rowProps, chooseKind, makeDatabase } from './dbview.js';
+import { databaseView, rowProps, chooseKind, makeDatabase, build } from './dbview.js';
+import { GROUPS, TEMPLATES, blocksOf } from './templates.js';
+import { exportMarkdown, exportCsv, exportHtml, exportPdf, exportAll, importPick } from './export.js';
 
 const { esc, notes, prefs, titleOf } = st;
 const app = $('#app');
@@ -39,6 +41,7 @@ addEventListener('popstate', e => {
 function render() {
   leave();
   leave = () => {};
+  $('#print')?.remove();
   ed = null;
   const [page, id] = route();
   if (!prefs.intro) return intro();
@@ -46,6 +49,7 @@ function render() {
   if (page === 'search') return searchScreen(decodeURIComponent(id || ''));
   if (page === 'settings') return settingsScreen();
   if (page === 'trash') return trashScreen();
+  if (page === 'templates') return templatesScreen();
   if (page === 'inbox') return inboxScreen();
   homeScreen();
 }
@@ -62,8 +66,8 @@ app.addEventListener('click', e => {
 const actions = {
   back, home: () => go('#/'), inbox: () => go('#/inbox'), search: () => go('#/search'),
   new: () => create(),
-  space: () => layer(`<h1>Notti</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
-    act: { today: () => shut(today), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
+  space: () => layer(`<h1>Notti</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
+    act: { today: () => shut(today), templates: () => shut(() => go('#/templates')), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
   }),
   fold: b => { flip(prefs.closed, b.dataset.id); render(); },
   toggle: b => { flip(prefs.open, b.dataset.id); render(); },
@@ -152,7 +156,7 @@ function noteScreen(n) {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
     $('.crumb').innerHTML = `<b>${esc(titleOf(n))}</b><small>${parent ? esc(titleOf(parent)) : ic('lock-simple', 13) + t('private')}</small>`;
     $('.meta').innerHTML = tags.map(x => `<a href="#/search/${encodeURIComponent(x)}">#${esc(x)}</a>`).join('') + (links.length ? `<button data-n="links">${ic('link', 17)}${count('linked', links.length)}</button>` : '');
-    $('.use').innerHTML = isDb || isRow || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="chips">${topics.map(x => `<button data-n="use" data-id="${x}">${t(x)}</button>`).join('')}<button data-n="db">${t('db')}</button></div>`;
+    $('.use').innerHTML = isDb || isRow || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="chips">${topics.map(x => `<button data-n="use" data-id="${x}">${t(x)}</button>`).join('')}<button data-n="db">${t('db')}</button><button data-n="templates">${t('moreTemplates')}</button></div>`;
   }
   function look() {
     const c = $('.cov');
@@ -182,6 +186,7 @@ function noteScreen(n) {
     if (a === 'path') showPath(n);
     if (a === 'links') layer(`<h1>${count('linked', st.backlinks(n.id).length)}</h1>${st.backlinks(n.id).map(x => row('open', 'file-text', titleOf(x), `data-id="${x.id}"`)).join('')}`, { act: { open: x => shut(() => go('#/n/' + x.dataset.id)) } });
     if (a === 'db') chooseKind(kind => { makeDatabase(n, kind); render(); });
+    if (a === 'templates') go('#/templates');
     if (a === 'use') { const x = template(b.dataset.id); n.title = title.value = x.title; size(); ed.load(x.blocks); touch(); }
   };
   const hidden = () => { if (document.hidden) { ed?.flush(); save(); } };
@@ -209,7 +214,9 @@ function noteMenu(n, changed) {
   // From Home there is no open editor, so save and draw the screen again.
   const apply = x => { if (changed) return changed(x); Object.assign(n, x); st.saveNote(n).then(render, () => {}); };
   const fonts = `<div class="fonts" role="radiogroup">${st.FONTS.map(f => `<button data-l="font" data-id="${f}" data-font="${f}" aria-pressed="${n.font === f}"><i>Ag</i>${t('font.' + f)}</button>`).join('')}</div>`;
-  layer(`<h1>${t('actions')}</h1>${fonts}${group(row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + row('share', 'export', t('share')) + row('copy', 'clipboard', t('copyPage')) + row('dup', 'copy', t('duplicate')) + row('move', 'arrow-elbow-up-right', t('move')) + (st.live(n.parent)?.db ? row('asTemplate', 'file-plus', t('asTemplate')) : '') + row('del', 'trash', t('del'), 'data-bad'))}${group(row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover')) + row('path', 'folder', t('path')))}`, {
+  const isRow = !!st.live(n.parent)?.db;
+  const tools = row('history', 'clock-counter-clockwise', t('history')) + row('export', 'download-simple', t('export')) + (isRow ? '' : row('asPage', 'squares-four', t('asPage')));
+  layer(`<h1>${t('actions')}</h1>${fonts}${group(tools)}${group(row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + row('share', 'export', t('share')) + row('copy', 'clipboard', t('copyPage')) + row('dup', 'copy', t('duplicate')) + row('move', 'arrow-elbow-up-right', t('move')) + (st.live(n.parent)?.db ? row('asTemplate', 'file-plus', t('asTemplate')) : '') + row('del', 'trash', t('del'), 'data-bad'))}${group(row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover')) + row('path', 'folder', t('path')))}`, {
     act: {
       font: b => { press(b); apply({ font: b.dataset.id }); },
       fav: () => shut(() => apply({ pin: !n.pin })),
@@ -234,9 +241,67 @@ function noteMenu(n, changed) {
         if (route()[0] === 'n' && !st.live(route()[1])) back(); else render();
         toast(t('deleted'), t('undo'), async () => { await st.restorePage(n); render(); });
       }),
+      history: () => { ed?.flush(); historySheet(n); },
+      export: () => { ed?.flush(); exportSheet(n); },
+      asPage: () => shut(async () => { ed?.flush(); await st.saveTemplate(n); toast(t('templateSaved')); }),
       icon: () => pickIcon(n, apply),
       cover: () => decorate(n, apply),
       path: () => showPath(n),
+    },
+  });
+}
+// ---- History and export
+const stampOf = ms => new Intl.DateTimeFormat(lang.now, { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
+const previewOf = n => `<pre class="preview">${esc(st.asText(n)) || t('untitled')}</pre>`;
+async function historySheet(n) {
+  const list = await st.versions(n.id);
+  layer(`<h1>${t('history')}</h1><p>${t(list.length ? 'history.d' : 'history.none')}</p>${group(list.map((v, i) => `<button class="row" data-l="see" data-id="${i}">${ic('clock-counter-clockwise', 20)}<span>${stampOf(v.at)}</span></button>`).join(''))}`, {
+    act: {
+      see: b => {
+        const v = list[+b.dataset.id];
+        layer(`<h1>${stampOf(v.at)}</h1>${previewOf({ ...n, ...v, id: n.id })}<button class="cta wide" data-l="back_">${t('restoreVersion')}</button>`, {
+          act: { back_: () => shut(async () => { leave(); leave = () => {}; await st.restoreVersion(n, v); render(); toast(t('restored')); }) },
+        });
+      },
+    },
+  });
+}
+function exportSheet(n) {
+  const run = f => () => shut(() => f(n).catch(e => { console.error(e); toast(t('failed')); }));
+  layer(`<h1>${t('export')}</h1>${group((n.db ? row('csv', 'table', 'CSV') : row('md', 'file-text', 'Markdown')) + row('html', 'code', 'HTML') + row('pdf', 'file', 'PDF'))}`, {
+    act: { csv: run(exportCsv), md: run(exportMarkdown), html: run(exportHtml), pdf: run(exportPdf) },
+  });
+}
+
+// ---- Template gallery
+const inLang = pair => pair[lang.now === 'id' ? 1 : 0];
+const fromTemplate = x => st.newNote({ title: inLang(x.title), icon: x.icon, ...(x.lines && { blocks: blocksOf(inLang(x.lines)) }) });
+function templatesScreen() {
+  const item = (id, icon, name) => `<button class="row" data-t_="${esc(id)}">${icon}<span>${esc(name)}</span></button>`;
+  const mine = st.ownTemplates();
+  app.innerHTML = shell(`<div class="scroll plain"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('templates')}</h1></header>
+${mine.length ? `<h2>${t('yourTemplates')}</h2>${group(mine.map(n => item(n.id, pageIcon(n), n.tpl)).join(''))}` : `<p class="lead">${t('noOwnTemplates')}</p>`}
+${GROUPS.map(g => `<h2>${t('tg.' + g)}</h2>${group(TEMPLATES.filter(x => x.group === g).map(x => item(x.id, `<i class="emo">${x.icon}</i>`, inLang(x.title))).join(''))}`).join('')}</div>`);
+  $('.scroll').onclick = e => {
+    const id = e.target.closest('[data-t_]')?.getAttribute('data-t_');
+    if (!id) return;
+    const built = TEMPLATES.find(x => x.id === id), own = !built && notes.get(id);
+    if (built || own) templateSheet(built, own);
+  };
+}
+function templateSheet(built, own) {
+  const name = built ? inLang(built.title) : own.tpl;
+  const about = built?.db ? `<pre class="preview">${esc([t('nameCol'), ...build(built.db).props.map(p => p.name)].join('\n'))}</pre>` : previewOf(built ? fromTemplate(built) : own).replace(/>[^\n<]*\n+/, '>'); // the sheet already shows the name
+  layer(`<h1>${esc(name)}</h1>${about}<button class="cta wide" data-l="use">${t('useTemplate')}</button>${own ? group(row('rename', 'pencil-simple-line', t('rename')) + row('kill', 'trash', t('removeItem'), 'data-bad')) : ''}`, {
+    act: {
+      use: () => shut(async () => {
+        let page;
+        if (own) page = await st.duplicate(own, own.title, '');
+        else { page = fromTemplate(built); if (built.db) makeDatabase(page, built.db); else await st.saveNote(page); }
+        go('#/n/' + page.id);
+      }),
+      rename: () => askText(t('rename'), own.tpl, v => { own.tpl = v; st.saveNote(own).then(render, () => {}); }),
+      kill: () => shut(() => confirmSheet(t('delTemplate.q', { t: name }), t('delTemplate.w'), t('removeItem'), async () => { await st.eraseTree(own); render(); })),
     },
   });
 }
@@ -339,6 +404,7 @@ function settingsScreen() {
 <h2>${t('preferences')}</h2>${group(item('theme', select('theme', prefs.theme, ['system', 'light', 'dark'].map(x => [x, t(x)]))) + item('language', select('language', lang.now, [['en', 'English'], ['id', 'Indonesia']])) + item('weekStart', select('weekStart', String(prefs.week), [['0', t('sunday')], ['1', t('monday')]])))}
 <h2>${t('offline')}</h2><p class="lead">${t('offlineAll')} <span class="use2"></span></p>
 <h2>${t('backups')}</h2>${group(button('backup', 'download-simple', 'backup') + button('restoreB', 'upload-simple', 'restoreB'))}
+<h2>${t('transfer')}</h2>${group(button('import', 'upload-simple', 'importPages') + button('exportAll', 'download-simple', 'exportAll'))}
 <h2>${t('privacy')}</h2><p class="lead">${t('privacyText')}</p>
 <h2>${t('help')}</h2>${group(button('intro', 'arrow-counter-clockwise', 'intro'))}
 <h2>${t('danger')}</h2>${group(button('erase', 'trash', 'erase'))}<p class="lead">${t('licences')}</p></div>`);
@@ -352,6 +418,8 @@ function settingsScreen() {
   $('.scroll').onclick = e => {
     const a = e.target.closest('[data-s]')?.dataset.s;
     if (a === 'backup') saveBackup();
+    if (a === 'import') importPick(render);
+    if (a === 'exportAll') exportAll().catch(e => { console.error(e); toast(t('failed')); });
     if (a === 'restoreB') pickFile(window.Android ? '*/*' : '.json,application/json', async f => { try { const n = await st.restore(await f.text()); toast(n < 0 ? t('backupBad') : count('backupIn', n)); } catch (x) { console.error(x); toast(t('failed')); } });
     if (a === 'intro') { prefs.intro = false; prefs.ob = null; history.replaceState({ n: 0, i: 0 }, '', '#/'); render(); }
     if (a === 'erase') confirmSheet(t('erase.q'), t('erase.w'), t('erase.y'), async () => { await st.eraseAll(); go('#/', true); toast(t('erased')); });

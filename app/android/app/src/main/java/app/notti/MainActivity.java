@@ -13,6 +13,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.print.PrintManager;
 import android.util.Base64;
 import android.provider.MediaStore;
 import android.view.View;
@@ -64,7 +65,7 @@ public class MainActivity extends Activity {
         PackageInfo p = WebView.getCurrentWebViewPackage();
         if (p == null || p.versionName == null) return;
         String major = p.versionName.split("\\.")[0];
-        if (major.matches("\\d+") && Integer.parseInt(major) < 102) {
+        if (major.matches("\\d+") && Integer.parseInt(major) < 103) {
             new AlertDialog.Builder(this).setMessage(R.string.old_webview).setPositiveButton(android.R.string.ok, null).show();
         }
     }
@@ -314,6 +315,12 @@ public class MainActivity extends Activity {
                     android.util.Log.w("Notti", "No browser");
                 }
             });
+        }
+
+        /** Android's print screen, where "Save as PDF" is one of the printers. */
+        @JavascriptInterface
+        public void print(String name) {
+            runOnUiThread(() -> ((PrintManager) getSystemService(PRINT_SERVICE)).print(name, web.createPrintDocumentAdapter(name), null));
         }
 
         @JavascriptInterface

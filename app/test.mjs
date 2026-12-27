@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import * as T from './web/transfer.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = new URL('./web/', import.meta.url), shots = process.argv[2];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.webp': 'image/webp', '.woff2': 'font/woff2' };
@@ -302,6 +303,56 @@ try {
     await (await c).setFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
     await p.getByText(/restored/).waitFor(); await p.goto(url + '#/n/evildb'); await p.reload(); await p.locator('.dbpage .rn', { hasText: 'row' }).waitFor();
     assert.equal(await p.locator('.dbpage th').count(), 3); assert.equal(await p.locator('.dbpage img, .dbpage script').count(), 0);
+  });
+  const grab = async f => { const [d] = await Promise.all([p.waitForEvent('download'), f()]); return { name: d.suggestedFilename(), bytes: new Uint8Array(await readFile(await d.path())) }; };
+  const text = f => new TextDecoder().decode(f.bytes);
+  const side = async name => { await tap('Workspace menu'); await sheet(name); };
+  const pick = name => p.locator('.scroll.plain .row', { hasText: name }).first().click();
+  const action = async name => { await tap('More'); await sheet(name); };
+  await step('templates: gallery and your own', async () => {
+    await home(); await side('Templates'); await p.getByText('To make your own').waitFor(); await shot('50-templates');
+    await pick('Class notes'); await shot('51-template'); await tap('Use template'); await p.locator('.body .b[data-t=table]').waitFor();
+    assert.equal(await p.locator('.title').inputValue(), 'Class notes');
+    await action('Save as page template'); await p.getByText('Template saved').waitFor();
+    await home(); assert.equal((await rows()).filter(x => x === 'Class notes').length, 1, 'a template is not a page in the tree');
+    await side('Templates'); await pick('Reading list'); await tap('Use template'); await p.locator('.dbpage .vbar').waitFor();
+    await home(); await side('Templates'); await pick('Class notes'); await tap('Rename');
+    await p.locator('.sheet .field').fill('Lecture'); await p.keyboard.press('Enter'); await pick('Lecture');
+    await tap('Use template'); await p.locator('.body .b[data-t=table]').waitFor();
+    await home(); await side('Templates'); await pick('Lecture'); await tap('Remove'); await tap('Remove'); await p.getByText('To make your own').waitFor();
+  });
+  await step('page history', async () => {
+    await home(); await make(); await p.locator('.title').fill('Diary'); await p.locator('.body > .b').first().click(); await p.keyboard.insertText('first words'); await p.waitForTimeout(700);
+    await p.keyboard.insertText(' and more'); await p.waitForTimeout(700);
+    await action('Page history'); await shot('52-history'); await p.locator('.sheet [data-l=see]').last().click(); await p.locator('.preview').waitFor(); await tap('Restore this version');
+    await p.getByText('Restored').waitFor(); assert.ok(!(await p.locator('.body').innerText()).includes('and more'));
+    await p.reload(); await p.locator('.body').waitFor(); assert.ok(!(await p.locator('.body').innerText()).includes('and more'));
+    await action('Page history'); await p.locator('.sheet [data-l=see]').nth(1).waitFor(); // the page before the restore is a version too
+    await p.locator('.sheet [data-l=see]').first().click(); await p.locator('.preview', { hasText: 'and more' }).waitFor(); await back(); await back();
+  });
+  const zipped = T.zip([
+    { name: 'Office 0123456789abcdef0123456789abcdef.md', bytes: '# Office\n\n## Rules\n\n- [x] Badge\n\n![c](Office/cat.webp)\n' },
+    { name: 'Office/cat.webp', bytes: new Uint8Array(await readFile(new URL('art/cat.webp', root))) },
+    { name: 'Office/Desks 0123456789abcdef0123456789abcdef.csv', bytes: 'Name,Floor,Free\nWindow desk,2,Yes\n"<img src=x onerror=alert(1)>",3,No\n' },
+  ]);
+  await step('import and export', async () => {
+    await home(); const chooser = p.waitForEvent('filechooser'); await side('Import');
+    await (await chooser).setFiles({ name: 'Export.zip', mimeType: 'application/zip', buffer: Buffer.concat(zipped.map(x => Buffer.from(x))) });
+    await p.getByText('4 pages imported').waitFor();
+    await p.locator('.phone .tr a', { hasText: 'Office' }).click(); await p.locator('.b[data-t=photo] img[src^=blob]').waitFor(); await p.locator('.b[data-t=db] .dt .rn', { hasText: 'Window desk' }).waitFor();
+    assert.equal(await p.locator('.dt img').count(), 0); await shot('53-imported');
+    await action('Export'); await shot('54-export');
+    const md = await grab(() => sheet('Markdown')); assert.equal(md.name, 'Office.zip');
+    const inside = await T.unzip(md.bytes); assert.equal(inside.length, 2);
+    assert.match(text(inside.find(f => f.name === 'Office.md')), /## Rules[\s\S]*- \[x\] Badge[\s\S]*files\//);
+    await action('Export'); const html = text(await grab(() => sheet('HTML'))); assert.match(html, /<h3>Rules<\/h3>/); assert.match(html, /data:image\/webp;base64,/); assert.ok(!html.includes('<img src=x'));
+    await p.evaluate(() => { window.print = () => { window.printed = document.querySelector('#print').innerText; }; });
+    await action('Export'); await sheet('PDF'); await p.waitForFunction(() => window.printed?.includes('Window desk'));
+    await p.locator('.b[data-t=db] .rn', { hasText: 'Window desk' }).waitFor();
+    await home(); await settings(); const all = await grab(() => p.getByText('Export everything', { exact: true }).click()); assert.match(all.name, /^notti-export-.*\.zip$/);
+    const files = await T.unzip(all.bytes), names = files.map(f => f.name);
+    assert.ok(names.includes('Office.md') && names.includes('Office/Desks.csv'), names.join());
+    assert.match(text(files.find(f => f.name === 'Office/Desks.csv')), /Name,Floor,Free\r\nWindow desk,2,Yes/);
   });
   await step('dark theme', async () => {
     await home(); await settings(); await p.getByLabel('Theme').selectOption('dark'); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('20-dark-settings');

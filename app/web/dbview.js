@@ -20,7 +20,7 @@ const prop = (type, name, extra = {}) => ({ id: uid(), name, type, ...(['select'
 const statusProp = () => prop('status', t('pt.status'), { options: [option(t('st.todo'), 'gray'), option(t('st.doing'), 'blue'), option(t('st.done'), 'green')] });
 const view = (type, extra = {}) => ({ id: uid(), name: t('vt.' + type), type, filters: [], sort: [], hidden: [], calc: {}, ...extra });
 export const KINDS = ['empty', 'tasks', 'projects', 'reading'];
-function build(kind) {
+export function build(kind) {
   const status = statusProp(), pick = (...names) => names.map(n => option(t(n)));
   const props = {
     empty: () => [prop('multi', t('tags'))],
