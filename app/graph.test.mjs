@@ -1,4 +1,4 @@
-// Checks the graph: lines, touch, one page, database rows, many pages. Run: node app/graph.test.mjs [folder for screenshots]
+// Checks the graph: lines, touch, one page, options, many pages. Run: node app/graph.test.mjs [folder for screenshots]
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
@@ -24,7 +24,7 @@ const calm = () => p.waitForTimeout(2600); // the dots settle, then stop
 const spot = id => p.evaluate(x => { const c = document.querySelector('#app .gbox canvas'), r = c.getBoundingClientRect(), s = c.spot(x); return s && { x: s.x + r.left, y: s.y + r.top }; }, id);
 const touch = async id => { const s = await spot(id); await p.touchscreen.tap(s.x, s.y); await p.waitForTimeout(250); };
 const label = () => p.locator('#app .gbox canvas').getAttribute('aria-label');
-const picture = () => p.evaluate(() => document.querySelector('#app .gbox canvas').toDataURL());
+const picture = () => p.evaluate(() => { let n = 0; for (const c of document.querySelector('#app .gbox canvas').toDataURL()) n = (n * 31 + c.charCodeAt(0)) | 0; return n; }); // a short number for what is drawn
 try {
   await step('an empty graph says what it is for', async () => {
     await p.goto(url); await tap('Get started'); await tap('Skip'); await p.locator('.first').waitFor();
@@ -67,8 +67,23 @@ try {
     await tap('Show everything'); await p.waitForTimeout(200);
     for (const id of ['trip', 'bio', 'alone', 'shop']) { const x = await spot(id); assert.ok(x.x > 0 && x.x < 390 && x.y > 60 && x.y < 800, id); }
   });
-  await step('database rows', async () => {
-    await tap('Database rows'); assert.equal(await label(), '20 pages, 29 connections'); await calm(); await shot('g4-rows'); await tap('Database rows'); assert.equal(await label(), '17 pages, 23 connections');
+  const chipOn = name => p.locator('#layer .gsheet').getByRole('button', { name, exact: true });
+  const flip = name => chipOn(name).click();
+  await step('options: each one changes the picture, and stays', async () => {
+    await p.locator('#app .gbox canvas').click({ position: { x: 5, y: 5 } }); await p.mouse.move(200, 300); await p.mouse.wheel(0, -300); await p.waitForTimeout(200); const mine = await spot('trip'); await tap('Graph options'); await p.waitForTimeout(700); await shot('o1-sheet');
+    const low = (await p.locator('.gsheet').boundingBox()).y; let free = 0; for (const id of ['work', 'meet', 'team', 'week', 'trip', 'bio', 'exam', 'shop', 'tasks']) { const s = await spot(id); free += s.y > 64 && s.y < low && s.x > 0 && s.x < 390; } assert.ok(free >= 4, 'pages in view above the sheet: ' + free);
+    await p.goBack(); await p.waitForTimeout(800); const again = await spot('trip'); assert.ok(Math.hypot(again.x - mine.x, again.y - mine.y) < 2, 'your own zoom comes back'); await tap('Graph options'); await p.waitForTimeout(700);
+    for (const name of ['Icons', 'Names', 'Circles', 'Links', 'Pages inside']) {
+      const was = await picture(); assert.equal(await chipOn(name).getAttribute('aria-pressed'), 'true');
+      await flip(name); await p.waitForTimeout(700); assert.notEqual(await picture(), was, name); assert.equal(await chipOn(name).getAttribute('aria-pressed'), 'false');
+      await flip(name); await p.waitForTimeout(700); assert.equal(await picture(), was, name + ' comes back');
+    }
+    for (const [group, name] of [['Dot size', 'Large'], ['Name size', 'Large'], ['Colour', 'By group'], ['Space', 'Wide']]) { const was = await picture(); await p.getByRole('group', { name: group }).getByRole('button', { name }).click(); await p.waitForTimeout(150); assert.notEqual(await picture(), was, group); }
+    await flip('Database rows'); assert.equal(await label(), '20 pages, 29 connections'); await flip('Pages with no links'); assert.equal(await label(), '19 pages, 29 connections'); await calm(); await shot('o2-changed');
+    await p.goBack(); await p.waitForTimeout(400); await p.reload(); await p.locator('#app .gbox').waitFor(); assert.equal(await label(), '19 pages, 29 connections'); await calm(); await shot('o3-kept');
+    await tap('Graph options'); await flip('Reset'); assert.equal(await label(), '17 pages, 23 connections'); assert.equal(await chipOn('Database rows').getAttribute('aria-pressed'), 'false');
+    for (const [file, ...names] of [['o4-names', 'Icons', 'Circles'], ['o5-icons', 'Icons', 'Names'], ['o6-bare', 'Icons']]) { for (const x of names) await flip(x); await p.goBack(); await calm(); await touch('trip'); await p.locator('#app .gcard b', { hasText: 'Kyoto' }).waitFor(); await p.waitForTimeout(400); await shot(file); await p.locator('#app .gbox canvas').click({ position: { x: 5, y: 5 } }); await tap('Graph options'); }
+    await flip('Reset'); await p.getByRole('group', { name: 'Colour' }).getByRole('button', { name: 'By group' }).click(); await p.goBack(); await calm(); await shot('o7-groups'); await tap('Graph options'); await flip('Reset'); await p.goBack(); await p.waitForTimeout(400);
   });
   await step('around one page, from its menu', async () => {
     await p.goto(url + '#/n/trip'); await p.locator('#app .title').waitFor(); await tap('More'); await p.locator('.sheet').getByText('Show in graph').click(); await p.locator('#app .gbox').waitFor();
@@ -82,9 +97,9 @@ try {
   });
   await step('dark, a colour, a wide screen, Indonesian', async () => {
     const set = x => p.evaluate(async x => { const st = await import('./store.js'); Object.assign(st.prefs, x); await st.savePrefs(); }, x);
-    await set({ theme: 'dark' }); await p.goto(url + '#/graph/trip/all'); await p.reload(); await p.locator('#app .gbox').waitFor(); await calm(); await shot('g7-dark');
-    await set({ theme: 'light', accent: 'egg', lang: 'id' }); await p.setViewportSize({ width: 320, height: 640 }); await p.reload(); await p.locator('#app .gbox').waitFor(); await calm(); await shot('g8-small');
-    await set({ accent: '', lang: 'en' }); await p.setViewportSize({ width: 1280, height: 800 }); await p.reload(); await p.locator('#app .gbox').waitFor(); await calm(); await shot('g9-wide');
+    await set({ theme: 'dark' }); await p.goto(url + '#/graph/trip/all'); await p.reload(); await p.locator('#app .gbox').waitFor(); await tap('Graph options'); await p.getByRole('group', { name: 'Colour' }).getByRole('button', { name: 'By group' }).click(); await p.goBack(); await calm(); await shot('g7-dark');
+    await set({ theme: 'light', accent: 'egg', lang: 'id' }); await p.setViewportSize({ width: 320, height: 640 }); await p.reload(); await p.locator('#app .gbox').waitFor(); await calm(); await shot('g8-small'); await tap('Opsi grafik'); await p.waitForTimeout(400); await shot('o9-small'); await p.goBack(); await p.waitForTimeout(400);
+    await set({ accent: '', lang: 'en' }); await p.setViewportSize({ width: 1280, height: 800 }); await p.reload(); await p.locator('#app .gbox').waitFor(); await calm(); await shot('g9-wide'); await tap('Graph options'); await p.getByRole('group', { name: 'Colour' }).getByRole('button', { name: 'By group' }).click(); await p.waitForTimeout(400); await shot('o8-wide'); await p.goBack();
   });
   await step('600 pages stay quick', async () => {
     await p.setViewportSize({ width: 390, height: 800 });

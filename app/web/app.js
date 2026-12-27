@@ -447,8 +447,8 @@ function searchScreen(tag) {
 
 // ---- Graph
 function graphScreen(id, all) {
-  const head = `<header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('graph')}</h1></header>`;
-  if (!listed().length) { app.innerHTML = shell(`<div class="scroll plain">${head}<div class="calm">${mascot('look', 96)}<p>${t('graph.empty')}</p></div></div>`); return; }
+  const head = `<header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('graph')}</h1>`;
+  if (!listed().length) { app.innerHTML = shell(`<div class="scroll plain">${head}</header><div class="calm">${mascot('look', 96)}<p>${t('graph.empty')}</p></div></div>`); return; }
   app.innerHTML = shell('<div class="graph"></div>');
   // The two views change places, so Back leaves the graph.
   leave = openGraph($('.graph'), { id, all, head, go, again: render, show: x => { history.replaceState(history.state, '', `#/graph/${id}${x ? '/all' : ''}`); render(); } });
