@@ -1,7 +1,8 @@
 {
   "name": "notti-mockups",
   "private": true,
-  "scripts": { "build": "node build.js" },
+  "scripts": { "build": "node build.js",
+    "assets": "node app-assets.js" },
   "dependencies": {
     "@fontsource-variable/rubik": "6.0.0",
     "@fontsource/patrick-hand": "6.0.0",

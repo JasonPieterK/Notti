@@ -1,6 +1,6 @@
 # Notti plan
 
-Status: draft, waiting for approval.
+Status: approved. Steps 1 to 4 are in the first Android test app.
 
 ## Decisions
 
@@ -8,8 +8,8 @@ Status: draft, waiting for approval.
 |---|---|
 | Audience | Public, beginners |
 | Price | Free |
-| First platform | Web. No desktop or mobile app until the owner says so |
-| Code | Rust core in the browser, web screens. PHP and MySQL on cPanel for sync (proposed) |
+| Platforms | Web screens, also packed as an Android app (the owner asked for the APK). No desktop or iPhone app until the owner says so |
+| Code | Rust core as WebAssembly (search now, sync later), web screens in `app/web`. The Android app shows the same files. PHP and MySQL on cPanel for sync (proposed) |
 | Storage | Notes are saved on the device first. An account is needed only for sync |
 | Privacy | Synced notes are encrypted and recoverable. The server can technically unlock them |
 | Sync | Edits merge automatically. Notti asks only when a note was deleted on one device and edited on another |
@@ -18,18 +18,21 @@ Status: draft, waiting for approval.
 | Limits | None shown. A hidden guard slows extreme use |
 | Sign-in | Google, GitHub, email code |
 | Languages | English, Indonesian |
-| Settings | Grouped, with an Advanced tab |
-| Look | Notion layout, yellow, round shapes, hand-drawn art. Home uses staggered note cards |
+| Settings | One page with grouped sections |
+| Look | Same layout as Notion, so Notion users know it. Name, logo and art are Notti's own. Paper background (`#F6F2E7`) with yellow in light mode; neutral dark mode |
+| Not wanted | AI chat, meeting notes, automations |
 
 ## Build order
 
-Launch comes after step 8.
+New goal: an open-source app with Notion's features and layout. The first app (editor, drawing, covers, search) is the base. Each stage ends with a new APK, and pages are kept.
 
-1. Design screens
-2. Editor: blocks, slash menu, tables, quick capture, offline
-3. Organizing: folders, subpages, tags, backlinks, daily notes, templates
-4. Apple Notes set: drawing tools, media, covers, stickers
-5. Databases, canvas, graph view
-6. Sync, sign-in, encryption, recovery
-7. Editing together, web share links, on-device AI search
-8. Hidden guard, language check, security and load tests
+1. Layout: Home, page tree, page actions, search, settings, dark mode (done, 0.2.0)
+2. Editor: block types, block menu, keyboard toolbar (done, 0.3.0; no columns, synced blocks, drag to move or web previews yet)
+3. Databases: properties, views, filter, sort, group, database templates, calendar week start, relation, rollup, formula, timeline (done, 0.4.0; no chart, form or person yet)
+4. Organising: template gallery, page history, import, export (done, 0.5.0; no Word or Evernote import yet)
+4b. Black and white look, Notion-style settings and page menu, more sub-page tools (done, 0.6.0)
+5. Online: sign-in, sync, encryption, share, publish, comments, members, inbox, notifications, editing together
+   - 5a sign-in, sync, encryption (built, 0.7.0; needs your server set up, see sync.md)
+   - 5b share and publish · 5c people · 5d editing together
+
+Launch comes after stage 5.

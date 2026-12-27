@@ -1,12 +1,19 @@
 <img src="brand/svg/notti-logo-ink.svg" width="240" alt="Notti">
 
-A free note app for beginners. Notes work offline and sync when you sign in.
+A free note app for beginners. Notes work offline.
 
-Status: design. There is no app code yet.
+Status: Android test app 0.1.0. Sync and sign-in are not built yet.
+
+- `app/web/`: the app itself, plain HTML, CSS and JavaScript
+- `app/core/`: the search core in Rust. `sh app/build.sh` builds it into the app
+- `app/android/`: the Android app that shows `app/web`
+- `app/test.mjs`: checks the app in a phone-size browser
 
 - `brand/`: logo files, icons and the one-page logo guide
 - `design/mockups/`: app screens
 - `design/source/`: code that draws the screens. Run `npm install`, then `npm run build`
 - `docs/plan.md`: decisions and build order
+- `docs/onboarding.md`: what a new user sees first
+- `docs/mascot.md`: plan for the animal in the logo
 
 ![Home screen](design/mockups/2-home-desktop.png)
