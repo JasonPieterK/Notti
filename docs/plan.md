@@ -19,7 +19,7 @@ Status: draft, waiting for approval.
 | Sign-in | Google, GitHub, email code |
 | Languages | English, Indonesian |
 | Settings | Grouped, with an Advanced tab |
-| Look | Notion layout, yellow, round shapes, hand-drawn art. Home uses staggered note cards |
+| Look | Notion layout, Paper background (`#F6F2E7`), yellow for main buttons and selected items, round shapes, hand-drawn art. Home uses staggered note cards |
 
 ## Build order
 
