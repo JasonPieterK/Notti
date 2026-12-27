@@ -1,0 +1,11 @@
+{
+  "name": "notti-mockups",
+  "private": true,
+  "scripts": { "build": "node build.js" },
+  "dependencies": {
+    "@fontsource-variable/rubik": "6.0.0",
+    "@fontsource/patrick-hand": "6.0.0",
+    "@phosphor-icons/core": "2.1.1",
+    "playwright": "*"
+  }
+}
