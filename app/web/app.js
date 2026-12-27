@@ -74,7 +74,7 @@ function draw() {
   if (!prefs.intro) return intro({ app, paint, depth, make: makePage, done: welcome });
   if (page === 'n' && st.live(id)) return noteScreen(notes.get(id));
   if (page === 'search') return searchScreen(decodeURIComponent(id || ''));
-  if (page === 'settings') return settingsScreen();
+  if (page === 'settings') return settingsScreen(id);
   if (page === 'trash') return trashScreen();
   if (page === 'templates') return templatesScreen();
   if (page === 'inbox') return inboxScreen();
@@ -463,43 +463,72 @@ function trashScreen() {
   };
 }
 
-// ---- Settings
-function settingsScreen() {
-  const item = (k, control, about = k + '.d') => `<div class="set"><span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span>${control}</div>`;
-  const select = (k, now, options) => `<select data-k="${k}" aria-label="${t(k)}">${options.map(([v, label]) => `<option value="${v}" ${v === now ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
-  const button = (a, i, k, about = k + '.d') => `<button class="row big" data-s="${a}" ${a === 'erase' ? 'data-bad' : ''}>${ic(i, 24)}<span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span></button>`;
+// ---- Settings: a short list of topics. Each one opens its own page; a wide screen shows both side by side.
+const wideScreen = matchMedia('(min-width:900px)');
+wideScreen.onchange = () => { if (route()[0] === 'settings' && !$('#layer').classList.contains('on')) render(); };
+const THEME_NAMES = { system: 'automatic', light: 'light', dark: 'dark' };
+function settingsScreen(id) {
+  const wide = wideScreen.matches, names = { en: 'English', id: 'Indonesia' };
+  const block = (title, body) => `<section class="blk">${title ? `<h2>${t(title)}</h2>` : ''}<div class="box_">${body}</div></section>`;
+  const line = (k, control, about = '') => `<div class="set"><span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span>${control}</div>`;
+  const pick = (k, now, options) => `<div class="seg" role="group" aria-label="${t(k)}">${options.map(([v, label]) => `<button data-s="pick" data-k="${k}" data-id="${v}" aria-pressed="${v === now}">${label}</button>`).join('')}</div>`;
+  const tall = (k, control) => `<div class="set tall"><b>${t(k)}</b>${control}</div>`;
+  const button = (a, i, k, about = '') => `<button class="row big" data-s="${a}">${ic(i, 22)}<span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span></button>`;
   const text = (k, label) => `<input class="in_" data-k="${k}" maxlength="40" value="${esc(prefs[k])}" aria-label="${t(label)}" placeholder="${t(label)}">`;
-  const part = (title, body) => `<h2>${t(title)}</h2>${group(body)}`;
-  const face = prefs.photo ? `<img data-file="${esc(prefs.photo)}" alt="">` : ic('image', 22);
-  const box = $('.scroll.plain.settings'), at = box?.scrollTop || 0;
-  app.innerHTML = shell(`<div class="scroll plain settings"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('settings')}</h1></header>
-${part('account', `<div class="set who"><button class="face" data-s="photo" aria-label="${t('photoPick')}">${face}</button>${text('name', 'yourName')}</div>${prefs.photo ? `<button class="lnk" data-s="nophoto">${t('photoDrop')}</button>` : ''}<div class="acct">${accountHtml()}</div>`)}
-${part('spaceH', `<div class="set who"><button class="face" data-s="spaceIcon" aria-label="${t('changeIcon')}">${spaceMark()}</button>${text('space', 'spaceName')}</div>`)}
-${part('preferences', item('theme', select('theme', prefs.theme, ['system', 'light', 'dark'].map(x => [x, t(x)]))) + item('accent', swatches('data-s="accent"')) + item('language', select('language', lang.now, [['en', 'English'], ['id', 'Indonesia']])) + item('textSize', select('textSize', prefs.textSize, ['s', 'm', 'l'].map(x => [x, t('size.' + x)]))) + item('startPage', select('startPage', prefs.start, ['home', 'last', 'today'].map(x => [x, t('start.' + x)]))) + item('weekStart', select('weekStart', String(prefs.week), [['0', t('sunday')], ['1', t('monday')]])) + item('dateStyle', select('dateStyle', prefs.dates, [['auto', t('system')], ['dmy', '31/12/2026'], ['mdy', '12/31/2026'], ['ymd', '2026-12-31']])))}
-<h2>${t('offline')}</h2><p class="lead">${t('offlineAll')} <span class="use2"></span></p>
-${part('transfer', button('import', 'upload-simple', 'importPages') + button('exportAll', 'download-simple', 'exportAll') + button('backup', 'download-simple', 'backup') + button('restoreB', 'upload-simple', 'restoreB') + button('trash', 'trash', 'trash', ''))}
-<h2>${t('privacy')}</h2><p class="lead">${t('privacyText')}</p>
-${part('help', button('howto', 'lightbulb', 'howto', '') + button('news', 'star', 'news', '') + button('intro', 'arrow-counter-clockwise', 'intro', ''))}
-${part('danger', button('erase', 'trash', 'erase'))}<p class="lead">${t('licences')}</p></div>`);
+  const face = prefs.photo ? `<img data-file="${esc(prefs.photo)}" alt="">` : prefs.name ? `<b>${esc([...prefs.name][0].toUpperCase())}</b>` : mascot('normal', 30);
+  const pages = {
+    you: ['account', () => block('', `<div class="set who"><button class="face" data-s="photo" aria-label="${t('photoPick')}">${face}</button>${text('name', 'yourName')}</div>${prefs.photo ? `<button class="row" data-s="nophoto">${ic('x', 20)}<span>${t('photoDrop')}</span></button>` : ''}`) + block('syncH', `<div class="acct">${accountHtml()}</div>`)],
+    look: ['appearance', () => `<div class="pv" aria-hidden="true"><b>${esc(greeting(prefs.name))}</b><div class="body">${pageHtml([{ t: 'todo', h: t('q.a'), done: true }, { t: 'todo', h: t('q.b') }])}</div><em>${t('new')}</em></div>` + block('', tall('theme', pick('theme', prefs.theme, Object.entries(THEME_NAMES).map(([k, v]) => [k, t(v)]))) + tall('accent', swatches('data-s="accent"')) + tall('textSize', pick('textSize', prefs.textSize, ['s', 'm', 'l'].map(x => [x, t('size.' + x)]))))],
+    lang: ['langDates', () => block('', tall('language', pick('language', lang.now, Object.entries(names)))) + block('dates', line('dateStyle', `<select data-k="dateStyle" aria-label="${t('dateStyle')}">${[['auto', t('automatic')], ['dmy', '31/12/2026'], ['mdy', '12/31/2026'], ['ymd', '2026-12-31']].map(([v, label]) => `<option value="${v}" ${v === prefs.dates ? 'selected' : ''}>${label}</option>`).join('')}</select>`) + tall('weekStart', pick('weekStart', String(prefs.week), [['0', t('sunday')], ['1', t('monday')]])))],
+    start: ['startSpace', () => block('startPage', `<div class="opn_">${[['home', 'house'], ['today', 'calendar-blank'], ['last', 'clock-counter-clockwise']].map(([k, i]) => `<button class="row big" data-s="pick" data-k="startPage" data-id="${k}" aria-pressed="${prefs.start === k}">${ic(i, 22)}<span><b>${t('start.' + k)}</b><small>${t('open.' + k)}</small></span><i class="tk">${ic('check', 15)}</i></button>`).join('')}</div>`) + block('spaceH', `<div class="set who"><button class="face" data-s="spaceIcon" aria-label="${t('changeIcon')}">${spaceMark()}</button>${text('space', 'spaceName')}</div>`)],
+    files: ['backupFiles', () => block('backupH', button('backup', 'download-simple', 'backup', 'backup.d') + button('restoreB', 'upload-simple', 'restoreB', 'restoreB.d')) + block('transfer', button('import', 'upload-simple', 'importPages', 'importPages.d') + button('exportAll', 'download-simple', 'exportAll', 'exportAll.d')) + `<p class="lead use2"></p>`],
+    help: ['help', () => block('', button('howto', 'lightbulb', 'howto') + button('news', 'star', 'news') + button('intro', 'arrow-counter-clockwise', 'intro'))],
+    privacy: ['privacyLic', () => block('privacy', `<p class="say">${t('privacyText')}</p>`) + block('offline', `<p class="say">${t('offlineAll')}</p>`) + block('licencesH', `<p class="say">${t('licences')}</p>`)],
+  };
+  const open = Object.hasOwn(pages, id) ? id : wide ? 'you' : '';
+  const link = (k, i, title, now = '') => `<button class="row" data-s="${k === 'trash' ? 'trash' : 'open'}" data-id="${k}" ${open === k ? 'aria-current="page"' : ''}>${ic(i, 22)}<span>${t(title)}</span><small>${esc(now)}</small>${ic('caret-right', 15)}</button>`;
+  const binned = [...notes.values()].filter(n => n.deleted && notes.get(n.parent)?.deleted !== n.deleted).length;
+  const list = () => `<section class="blk"><div class="box_"><button class="row me" data-s="open" data-id="you" ${open === 'you' ? 'aria-current="page"' : ''}><i class="face">${face}</i><span><b>${esc(prefs.name || t('yourName'))}</b><small>${esc(sync.status.email || t('syncOff'))}</small></span>${ic('caret-right', 15)}</button></div></section>`
+    + block('personalise', link('look', 'palette', 'appearance', `${t(THEME_NAMES[prefs.theme])}, ${t('a.' + (prefs.accent || 'ink'))}`) + link('lang', 'globe', 'langDates', names[lang.now]) + link('start', 'house', 'startSpace', t('start.' + prefs.start)))
+    + block('yourData', link('files', 'download-simple', 'backupFiles') + link('trash', 'trash', 'trash', binned || ''))
+    + block('about', link('help', 'lightbulb', 'help') + link('privacy', 'lock-simple', 'privacyLic'))
+    + `<section class="blk"><div class="box_"><button class="row" data-s="erase" data-bad>${ic('trash', 22)}<span>${t('erase')}</span></button></div></section>`;
+  const head = title => `<header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t(title)}</h1></header>`;
+  const page = () => `<div class="part">${pages[open][1]()}</div>`;
+  const at = $('.settings') && settingsScreen.at === open ? [...document.querySelectorAll('.settings, .settings .col')].map(x => x.scrollTop) : [];
+  settingsScreen.at = open;
+  app.innerHTML = shell(wide ? `<div class="plain settings two"><div class="col">${head('settings')}${list()}</div><div class="col"><h1>${t(pages[open][0])}</h1>${page()}</div></div>` : `<div class="scroll plain settings">${open ? head(pages[open][0]) + page() : head('settings') + list()}</div>`);
   st.showFiles(app);
-  $('.scroll.settings').scrollTop = at;
-  st.usage().then(s => { const p = $('.use2'); if (p) p.textContent = t('usage', { n: st.alive().length, s: new Intl.NumberFormat(lang.now, { maximumFractionDigits: 1 }).format(s / 1e6) }); });
-  const keep = () => st.savePrefs();
-  $('.scroll.settings').oninput = e => { const { k } = e.target.dataset; if (k === 'name' || k === 'space') { prefs[k] = e.target.value.trim(); keep(); } };
-  $('.scroll.settings').onchange = e => {
-    const { k } = e.target.dataset, v = e.target.value;
-    if (k === 'weekStart') { prefs.week = +v; keep(); }
-    if (['theme', 'textSize'].includes(k)) { prefs[k] = v; keep(); paint(); }
-    if (k === 'startPage') { prefs.start = v; keep(); }
-    if (k === 'dateStyle') { prefs.dates = v; keep(); }
-    if (k === 'language') { setLang(prefs.lang = v); keep(); render(); }
-    if (k === 'space') render(); // the name also shows beside the page list
+  document.querySelectorAll('.settings, .settings .col').forEach((x, i) => { x.scrollTop = at[i] || 0; });
+  if (open === 'files') st.usage().then(s => { const p = $('.use2'); if (p) p.textContent = t('usage', { n: st.alive().length, s: new Intl.NumberFormat(lang.now, { maximumFractionDigits: 1 }).format(s / 1e6) }); });
+  const keep = () => st.savePrefs(), root = $('.settings');
+  root.oninput = e => { const { k } = e.target.dataset; if (k === 'name' || k === 'space') { prefs[k] = e.target.value.trim(); keep(); } };
+  root.onchange = e => {
+    const { k } = e.target.dataset;
+    if (k === 'dateStyle') { prefs.dates = e.target.value; keep(); }
+    // The name also shows beside the page. Wait, so a tap that ends the typing still reaches its button.
+    if (k === 'space' || k === 'name') setTimeout(() => { if (wide && root.isConnected && !$('#layer').classList.contains('on')) render(); }, 200);
   };
   const info = (title, lines) => layer(`<h1>${t(title)}</h1><ul class="info">${lines.map(k => `<li>${t(k)}</li>`).join('')}</ul>`);
-  $('.scroll.settings').onclick = e => {
-    const a = e.target.closest('[data-s]')?.dataset.s;
+  root.onclick = e => {
+    const b = e.target.closest('[data-s]'), a = b?.dataset.s, v = b?.dataset.id;
     accountClick(a);
-    if (a === 'accent') { const b = e.target.closest('[data-s]'); prefs.accent = b.dataset.id; press(b); paint(); keep(); }
+    if (a === 'open') {
+      if (!wide) return go('#/settings/' + v);
+      history.replaceState(history.state, '', '#/settings/' + v); // beside the list, Back leaves Settings
+      render();
+      cascade($('.part').children, { y: 8, step: 30, ms: 220 });
+    }
+    if (a === 'pick') {
+      const { k } = b.dataset;
+      if (k === 'theme' || k === 'textSize') prefs[k] = v;
+      if (k === 'startPage') prefs.start = v;
+      if (k === 'weekStart') prefs.week = +v;
+      if (k === 'language') setLang(prefs.lang = v);
+      press(b); paint(); keep();
+      if (k === 'language' || wide) render();
+    }
+    if (a === 'accent') { prefs.accent = v; press(b); paint(); keep(); if (wide) render(); }
     if (a === 'photo') ownCover(c => { prefs.photo = c.slice(5); keep(); render(); });
     if (a === 'nophoto') { prefs.photo = ''; keep(); render(); }
     if (a === 'spaceIcon') pickIcon({ icon: prefs.spaceIcon }, x => { prefs.spaceIcon = x.icon; keep(); render(); });

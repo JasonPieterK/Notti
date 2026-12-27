@@ -50,7 +50,7 @@ async function device() {
 const tap = (p, name) => p.getByRole('button', { name, exact: true }).click();
 const shot = async (p, n) => { await p.waitForTimeout(450); if (shots) await p.screenshot({ path: `${shots}/${n}.png` }); };
 const field = (p, name, v) => p.locator('#layer').getByLabel(name, { exact: true }).fill(v);
-const settings = async p => { await p.goto(`${url}#/settings`); };
+const settings = async p => { await p.goto(`${url}#/settings/you`); };
 async function signIn(p) {
   await settings(p); await tap(p, 'Sign in to sync');
   await field(p, 'Email', 'a@example.com'); await tap(p, 'Send code');
