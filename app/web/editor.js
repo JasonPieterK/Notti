@@ -1,7 +1,7 @@
 // The note body: one editable area. Each child is a block: text, list item, table, photo, drawing and so on.
 // Nesting is an indent level on each block (data-i). A toggle hides the deeper blocks that follow it.
 import { t, lang } from './i18n.js';
-import { esc, clean, TYPES, FOLDS, HEADS, COLOURS, MAX_INDENT, webAddress, numbers, titleOf, notes, live, alive, saveFile, getFile, showFiles, newNote, saveNote } from './store.js';
+import { esc, clean, TYPES, FOLDS, HEADS, COLOURS, MAX_INDENT, webAddress, numbers, titleOf, notes, live, alive, saveFile, getFile, showFiles, newNote, saveNote, dateText, inside, move } from './store.js';
 import { $, ic, layer, shut, toast, pickFile, download, openLink, localDay } from './ui.js';
 import { drawing, openDrawing } from './draw.js';
 import { chooseKind, makeDatabase } from './dbview.js';
@@ -93,7 +93,7 @@ function read(el) {
   return { ...b, ...(text && { cap: text }), ...extra };
 }
 
-export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
+export function editor(root, bar, note, { changed, go, pickEmoji, database, locked }) {
   showDatabase = database;
   const blocks = () => [...root.children].map(read).filter(Boolean);
   let past = [], future = [], shown = '', last = null, busy = false, pop = null;
@@ -341,11 +341,11 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
       : type === 'table' ? wide('ra', 'plus', 'rowAbove') + wide('rb', 'plus', 'rowBelow') + wide('cl', 'plus', 'colLeft') + wide('cr', 'plus', 'colRight') + (b.r.length > 1 ? wide('rx', 'minus', 'delRow') : '') + (b.r[0].length > 1 ? wide('cx', 'minus', 'delCol') : '') + wide('head', 'table', 'headRow')
       : '';
     const moves = [['up', 'arrow-up'], ['down', 'arrow-down'], ['outdent', 'text-outdent'], ['indent', 'text-indent']].map(([k, i]) => `<button data-l="${k}" aria-label="${t(k)}">${ic(i, 22)}</button>`).join('');
-    layer(`<h1>${t(type)}</h1><div class="fmt">${moves}</div>${group(own)}${group((type === 'page' || type === 'db' ? '' : wide('dup', 'copy', 'duplicate')) + wide('del', 'trash', 'removeItem'))}`, {
+    layer(`<h1>${t(type)}</h1><div class="fmt">${moves}</div>${group(own)}${group((type === 'page' || type === 'db' ? '' : wide('dup', 'copy', 'duplicate')) + wide('moveTo', 'arrow-elbow-up-right', 'move') + wide('del', 'trash', 'removeItem'))}`, {
       act: {
         up: then(() => shift(el, -1)), down: then(() => shift(el, 1)), indent: then(() => indent(el, 1)), outdent: then(() => indent(el, -1)),
         dup: then(() => copy(el)), del: then(() => remove(el)),
-        turn: () => turnSheet(el), colour: () => colourSheet(el),
+        turn: () => turnSheet(el), colour: () => colourSheet(el), moveTo: () => moveSheet(el),
         openDb: then(() => go('#/n/' + b.n)),
         edit: then(() => type === 'draw' ? sketch(el) : ask(t('eq'), b.s, { area: true }, s => redo_(el, x => { x.s = s; }))),
         copy: then(() => clip(b.s)),
@@ -360,8 +360,8 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
     });
   }
   function turnSheet(el) {
-    layer(`<h1>${t('turnInto')}</h1><div class="grid2">${items.filter(([k]) => TYPES.includes(k)).map(([k, i]) => `<button class="row" data-l="${k}" aria-pressed="${k === el.dataset.t}">${ic(i, 22)}<span>${t(k)}</span></button>`).join('')}</div>`, {
-      act: Object.fromEntries(TYPES.map(k => [k, () => shut(() => turn(el, k))])),
+    layer(`<h1>${t('turnInto')}</h1><div class="grid2">${items.filter(([k]) => TYPES.includes(k)).map(([k, i]) => `<button class="row" data-l="${k}" aria-pressed="${k === el.dataset.t}">${ic(i, 22)}<span>${t(k)}</span></button>`).join('')}${wide('topage', 'file-plus', 'asSubPage')}</div>`, {
+      act: { ...Object.fromEntries(TYPES.map(k => [k, () => shut(() => turn(el, k))])), topage: () => shut(() => toPage(el)) },
     });
   }
   function colourSheet(el) {
@@ -369,6 +369,49 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
     const one = (k, name) => `<button class="row" data-l="c" data-k_="${k}" aria-pressed="${k === now}"><i class="sw_" data-k="${k}">A</i><span>${esc(name)}</span></button>`;
     layer(`<h1>${t('colourT')}</h1><div class="grid2">${one('', t('c.none'))}${COLOURS.map(c => one(c, t('c.' + c))).join('')}${COLOURS.map(c => one('bg-' + c, t('c.bg', { c: t('c.' + c) }))).join('')}</div>`, {
       act: { c: b => shut(() => { const k = b.getAttribute('data-k_'); if (k) el.dataset.k = k; else delete el.dataset.k; flush(); }) },
+    });
+  }
+
+  // ---- Pages inside pages
+  /** Blocks as data, their indent counted from the first one. */
+  const lifted = list => { const data = list.map(read).filter(Boolean), base = data[0]?.i || 0; return data.map(({ i = 0, ...b }) => ({ ...b, ...(i > base && { i: i - base }) })); };
+  /** Page and database cards that move to another page take their page with them. */
+  async function adopt(list, id) {
+    for (const b of list) { const child = b.n && live(b.n); if (child && child.parent === note.id) { child.parent = id; await saveNote(child); } }
+  }
+  /** A line becomes a page: the words are its name, the lines under it are its text. */
+  async function toPage(el) {
+    flush();
+    const [head, ...under] = tree(el), inner = under.length ? lifted(under) : [{ t: 'text', h: '' }];
+    const n = newNote({ parent: note.id, title: head.textContent.trim().slice(0, 500), blocks: inner });
+    await saveNote(n);
+    await adopt(inner, n.id);
+    under.forEach(x => x.remove());
+    el.replaceWith(make({ t: 'page', n: n.id, i: lvl(el) }));
+    tidy(); flush();
+    past = []; future = []; buttons(); // Undo would leave the new page behind
+  }
+  function moveSheet(el) {
+    const group = tree(el), data = lifted(group);
+    const taken = new Set([note.id, ...data.flatMap(b => (b.n ? [b.n, ...inside(b.n).map(x => x.id)] : []))]);
+    const list = alive().filter(x => !taken.has(x.id) && !x.db && !x.locked && (x.title || x.parent)).sort((a, b) => b.updated - a.updated).slice(0, 100);
+    const rows = list.map(x => `<button class="row" data-l="to" data-id="${x.id}">${x.icon ? `<i class="emo">${esc(x.icon)}</i>` : ic('file-text', 21)}<span>${esc(titleOf(x))}</span></button>`).join('');
+    layer(`<h1>${t('move')}</h1>${rows || `<p>${t('noPages')}</p>`}`, {
+      act: { to: b => shut(async () => {
+        const to = notes.get(b.dataset.id);
+        group.forEach(x => x.remove());
+        tidy(); flush();
+        past = []; future = []; buttons(); // Undo here would make a second copy
+        if (data.length === 1 && data[0].n && live(data[0].n)) await move(live(data[0].n), to.id);
+        else {
+          const last = to.blocks.at(-1), empty = last?.t === 'text' && !last.h;
+          to.blocks.splice(to.blocks.length - (empty ? 1 : 0), 0, ...data);
+          to.updated = Date.now();
+          await saveNote(to);
+          await adopt(data, to.id);
+        }
+        toast(t('movedTo', { t: titleOf(to) }));
+      }) },
     });
   }
 
@@ -442,7 +485,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
     a.dataset.note = n.id;
     chip(a, titleOf(n));
   }
-  const dayText = d => new Intl.DateTimeFormat(lang.now, { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+  const dayText = d => dateText(d, lang.now);
   function dateTo(d) {
     const x = document.createElement('time');
     x.setAttribute('datetime', localDay(d));
@@ -451,7 +494,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
 
   // ---- Tools above the keyboard
   const tool = (a, i, k) => `<button data-e="${a}" aria-label="${t(k)}">${ic(i, 24)}</button>`;
-  bar.innerHTML = tool('add', 'plus', 'add') + tool('style', 'text-aa', 'style') + tool('at', 'at', 'mention') + tool('todo', 'check-square', 'todo') + tool('outdent', 'text-outdent', 'outdent') + tool('indent', 'text-indent', 'indent') + tool('photo', 'image', 'photo') + tool('draw', 'pencil-simple-line', 'draw') + tool('undo', 'arrow-u-up-left', 'undo') + tool('redo', 'arrow-u-up-right', 'redo') + tool('up', 'arrow-up', 'up') + tool('down', 'arrow-down', 'down') + tool('block', 'dots-three', 'blockMenu') + tool('hide', 'keyboard', 'hideKb');
+  bar.innerHTML = tool('add', 'plus', 'add') + tool('page', 'file-plus', 'subPage') + tool('style', 'text-aa', 'style') + tool('at', 'at', 'mention') + tool('todo', 'check-square', 'todo') + tool('outdent', 'text-outdent', 'outdent') + tool('indent', 'text-indent', 'indent') + tool('photo', 'image', 'photo') + tool('draw', 'pencil-simple-line', 'draw') + tool('undo', 'arrow-u-up-left', 'undo') + tool('redo', 'arrow-u-up-right', 'redo') + tool('up', 'arrow-up', 'up') + tool('down', 'arrow-down', 'down') + tool('block', 'dots-three', 'blockMenu') + tool('hide', 'keyboard', 'hideKb');
   function buttons() {
     $('[data-e=undo]', bar).disabled = !past.length;
     $('[data-e=redo]', bar).disabled = !future.length;
@@ -481,6 +524,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
   bar.onclick = e => {
     const a = e.target.closest('button')?.dataset.e;
     if (a === 'add') sheetAdd();
+    if (a === 'page') add.page();
     if (a === 'style') sheetStyle();
     if (a === 'todo') { const el = target(); if (isText(el)) turn(el, el.dataset.t === 'todo' ? 'text' : 'todo'); else add.todo(); }
     if (a === 'photo' || a === 'draw') add[a]();
@@ -586,6 +630,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
   root.addEventListener('mousedown', e => { if (box(e) || e.target.closest('[data-note],[data-e]')) e.preventDefault(); });
   root.addEventListener('click', e => {
     const b = box(e), link = e.target.closest('[data-note]'), act = e.target.closest('[data-e]')?.dataset.e;
+    if (locked && (b?.dataset.t === 'todo' || b?.dataset.t === 'callout' || act === 'draw' || act === 'eq')) return;
     if (b?.dataset.t === 'todo') return tick(b);
     if (b?.dataset.t === 'callout') return pickEmoji(b.dataset.emo, x => { b.dataset.emo = x || '💡'; flush(); });
     if (b) return fold(b);
@@ -610,7 +655,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
   root.addEventListener('focusin', e => { if (e.target.tagName === 'TD') lastCell = e.target; });
   root.addEventListener('contextmenu', e => {
     const b = e.target.closest('.b');
-    if (!wasOut || !b || e.target.closest('a,input,audio,video')) return;
+    if (locked || !wasOut || !b || e.target.closest('a,input,audio,video')) return;
     e.preventDefault();
     document.activeElement.blur();
     getSelection().removeAllRanges();
@@ -630,6 +675,11 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database }) {
   document.execCommand('defaultParagraphSeparator', false, 'div');
   document.execCommand('styleWithCSS', false, false);
   show(note.blocks);
+  if (locked) {
+    root.contentEditable = 'false';
+    root.querySelectorAll('[contenteditable]:not([contenteditable=false])').forEach(x => { x.contentEditable = 'false'; });
+    root.querySelectorAll('input').forEach(x => { x.readOnly = true; });
+  }
   shown = JSON.stringify(blocks());
   buttons();
   return { flush, focus: () => { root.focus(); caret(root.firstElementChild); }, load: list => { show(list); flush(); } };

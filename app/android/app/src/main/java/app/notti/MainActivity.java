@@ -105,7 +105,7 @@ public class MainActivity extends Activity {
     /** Colours the areas around the page to match it. */
     @SuppressWarnings("deprecation")
     private void paint(boolean dark) {
-        int colour = dark ? 0xFF191919 : 0xFFF6F2E7;
+        int colour = dark ? 0xFF000000 : 0xFFFFFFFF;
         web.setBackgroundColor(colour);
         ((View) web.getParent()).setBackgroundColor(colour);
         Window w = getWindow();

@@ -12,8 +12,15 @@ export const MAX_INDENT = 6;
 export const notes = new Map();
 export const FONTS = ['', 'serif', 'mono'];
 // `folders` is only read to turn the folders of version 0.1 into pages.
-export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, intro: false, tip: false, ob: null };
+export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, name: '', photo: '', space: '', spaceIcon: '', dates: 'auto', textSize: 'm', start: 'home', last: '', intro: false, tip: false, ob: null };
 export const events = { failed: () => {} };
+/** A date the way the person chose in Settings. `utc` for plain days such as 2026-04-20. */
+export function dateText(ms, lang, utc = false) {
+  const zone = utc ? { timeZone: 'UTC' } : {};
+  if (prefs.dates === 'auto') return new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', year: 'numeric', ...zone }).format(ms);
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', ...zone }).formatToParts(ms).map(x => [x.type, x.value]));
+  return prefs.dates === 'ymd' ? `${p.year}-${p.month}-${p.day}` : prefs.dates === 'mdy' ? `${p.month}/${p.day}/${p.year}` : `${p.day}/${p.month}/${p.year}`;
+}
 export const uid = () => crypto.randomUUID();
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
@@ -215,6 +222,7 @@ export async function duplicate(n, title, parent = n.parent, seen = new Set(), t
   seen.add(n.id);
   const x = newNote({ ...structuredClone(n), id: uid(), title, parent, created: Date.now(), updated: Date.now(), day: '', pin: false, starter: false });
   if (tpl) x.tpl = tpl; else delete x.tpl;
+  delete x.locked; // a copy is there to be changed
   for (const [i, b] of x.blocks.entries()) {
     const child = (b.t === 'page' || b.t === 'db') && live(b.n);
     if (child && child.parent === n.id && !seen.has(child.id)) x.blocks[i] = { ...b, n: (await duplicate(child, child.title, x.id, seen, tpl)).id };
@@ -236,6 +244,7 @@ async function foldersToPages(list) {
     }
   }
   prefs.folders = [];
+  prefs.photo = prefs.last = '';
   await savePrefs();
 }
 
@@ -258,7 +267,7 @@ const inVals = v => Object.values(v || {}).map(x => x?.f);
 const filesOf = n => [...(n.blocks || []).map(b => b.f), ...inVals(n.vals), ...(n.db?.templates || []).flatMap(x => [...inVals(x.vals), ...(x.blocks || []).map(b => b.f)]), n.cover?.startsWith('file:') && n.cover.slice(5)].filter(Boolean);
 async function dropUnusedFiles() {
   const old = await req(db.transaction('history').objectStore('history').getAll());
-  const used = new Set([...notes.values(), ...old].flatMap(filesOf));
+  const used = new Set([prefs.photo, ...[...notes.values(), ...old].flatMap(filesOf)]);
   for (const id of await req(db.transaction('files').objectStore('files').getAllKeys())) if (!used.has(id)) await write('files', s => s.delete(id));
 }
 export async function usage() {
@@ -291,7 +300,7 @@ const str = (x, max = 1e5) => typeof x === 'string' ? x.slice(0, max) : '';
 const id = x => ID.test(x) ? x : '';
 const num = x => Number.isFinite(x) ? x : 0;
 export function fixDrawing(d) {
-  return { s: (Array.isArray(d?.s) ? d.s : []).slice(0, 5000).map(s => ({ k: ['pen', 'marker', 'hl', 'pencil'].includes(s?.k) ? s.k : 'pen', c: /^#[0-9a-f]{6}$/i.test(s?.c) ? s.c : '#1F1A10', p: (Array.isArray(s?.p) ? s.p : []).map(num) })).filter(s => s.p.length > 1) };
+  return { s: (Array.isArray(d?.s) ? d.s : []).slice(0, 5000).map(s => ({ k: ['pen', 'marker', 'hl', 'pencil'].includes(s?.k) ? s.k : 'pen', c: /^#[0-9a-f]{6}$/i.test(s?.c) ? s.c : '#111111', p: (Array.isArray(s?.p) ? s.p : []).map(num) })).filter(s => s.p.length > 1) };
 }
 export const webAddress = x => { try { const u = new URL(x); return ['http:', 'https:'].includes(u.protocol) && u.href.length <= 2000 ? u.href : ''; } catch { return ''; } };
 function fixBlock(b) {
@@ -349,6 +358,7 @@ function fixDb(db) {
   const templates = list(db.templates, 50).filter(x => own(x?.id)).map(x => ({ id: x.id, name: str(x.name, 200), title: str(x.title, 500), icon: ICON.test(x.icon) ? x.icon : '', vals: fixVals(x.vals), blocks: list(x.blocks, 2000).map(fixBlock).filter(Boolean) }));
   return { props, views, view: views.some(v => v.id === db.view) ? db.view : views[0].id, templates };
 }
+const PAGE_FLAGS = ['small', 'wide', 'locked', 'nolinks']; // the page's own look and lock
 export function fixNote(n) {
   if (!n || !id(n.id) || !Array.isArray(n.blocks)) return null;
   const blocks = n.blocks.map(fixBlock).filter(Boolean);
@@ -359,6 +369,7 @@ export function fixNote(n) {
     id: n.id, title: str(n.title, 500), blocks: blocks.length ? blocks : [{ t: 'text', h: '' }],
     cover: (kind === 'art' && ARTS.includes(ref)) || (kind === 'file' && id(ref)) ? cover : '',
     sticker: STICKERS.includes(n.sticker) ? n.sticker : '', icon: ICON.test(n.icon) ? n.icon : '', font: FONTS.includes(n.font) ? n.font : '', folder: id(n.folder), parent: id(n.parent), pin: !!n.pin,
+    ...Object.fromEntries(PAGE_FLAGS.filter(k => n[k] === true).map(k => [k, true])),
     day: DATE.test(n.day) ? n.day : '', starter: !!n.starter, created: num(n.created), updated: num(n.updated), deleted: num(n.deleted),
   });
 }

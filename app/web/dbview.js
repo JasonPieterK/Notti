@@ -12,7 +12,7 @@ const save = page => { page.updated = Date.now(); st.saveNote(page).catch(() => 
 const TYPE_ICON = { title: 'text-t', text: 'text-t', number: 'hash', select: 'caret-circle-down', multi: 'list-bullets', status: 'circle-half', date: 'calendar-blank', checkbox: 'check-square', url: 'link', email: 'at', phone: 'phone', file: 'paperclip', relation: 'arrow-elbow-up-right', rollup: 'magnifying-glass', formula: 'math-operations', created: 'clock-counter-clockwise', edited: 'clock-counter-clockwise' };
 const VIEW_ICON = { table: 'table', list: 'list-bullets', board: 'kanban', gallery: 'squares-four', calendar: 'calendar-blank', timeline: 'chart-bar-horizontal' };
 const propName = p => p.id === 'title' ? t('nameCol') : p.name;
-const dayName = s => new Intl.DateTimeFormat(lang.now, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(Date.parse(s + 'T00:00Z'));
+const dayName = s => st.dateText(Date.parse(s + 'T00:00Z'), lang.now, true);
 
 // ---- New databases
 const option = (name, colour = st.COLOURS[name.length % st.COLOURS.length]) => ({ id: uid(), name, colour });

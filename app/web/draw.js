@@ -4,7 +4,7 @@ import { esc } from './store.js';
 import { ic } from './ui.js';
 
 const KINDS = { pen: { w: 9, o: 1 }, marker: { w: 22, o: 1 }, hl: { w: 44, o: .45 }, pencil: { w: 5, o: .75 } };
-const COLOURS = ['#1F1A10', '#E4623A', '#3F6FB5', '#3E8F52', '#FFD02F', '#F7B9C4'];
+const COLOURS = ['#111111', '#E4623A', '#3F6FB5', '#3E8F52', '#FFD02F', '#F7B9C4'];
 const MORE = ['#786C50', '#8E4F1D', '#D8432B', '#F08A35', '#8CC46A', '#1F5A4C', '#BFE3F2', '#6A4FA3', '#B33F78', '#FFFFFF'];
 
 export function path(p) {
@@ -20,10 +20,10 @@ export function drawing(d) {
 }
 
 const tools = [
-  ['pen', '#1F1A10', '<path d="M3 36L12 8Q15 2 18 8L27 36Z" fill="#EADFC0"/><path d="M12 8Q15 2 18 8L20 14H10Z" fill="#1F1A10"/>'],
-  ['marker', '#3F6FB5', '<path d="M4 36L9 16H21L26 36Z" fill="#EADFC0"/><rect x="9" y="4" width="12" height="16" rx="5" fill="#3F6FB5"/>'],
-  ['hl', '#FFD02F', '<path d="M3 36V22H27V36Z" fill="#EADFC0"/><path d="M7 24V12L23 4V24Z" fill="#FFD02F"/>'],
-  ['pencil', '#E9A23B', '<path d="M0 36L15 4L30 36Z" fill="#F3DDB3"/><path d="M11 13L15 4L19 13Z" fill="#1F1A10"/>'],
+  ['pen', '#111111', '<path d="M3 36L12 8Q15 2 18 8L27 36Z" fill="#E5E5E5"/><path d="M12 8Q15 2 18 8L20 14H10Z" fill="#111111"/>'],
+  ['marker', '#3F6FB5', '<path d="M4 36L9 16H21L26 36Z" fill="#E5E5E5"/><rect x="9" y="4" width="12" height="16" rx="5" fill="#3F6FB5"/>'],
+  ['hl', '#FFD02F', '<path d="M3 36V22H27V36Z" fill="#E5E5E5"/><path d="M7 24V12L23 4V24Z" fill="#FFD02F"/>'],
+  ['pencil', '#E9A23B', '<path d="M0 36L15 4L30 36Z" fill="#E5E5E5"/><path d="M11 13L15 4L19 13Z" fill="#111111"/>'],
   ['eraser', '#5BA564', '<path d="M0 36V18Q0 8 10 8H20Q30 8 30 18V36Z" fill="#F7A6B4"/>'],
 ];
 const mix = { k: 'pen', c: COLOURS[0] };
@@ -34,7 +34,7 @@ export function openDrawing(root, d, title, changed, close) {
   const undone = [], history = [];
   root.innerHTML = `<div class="dw"><header class="nav"><button class="bk" data-d="close">${ic('caret-left')}${t('back')}</button><span class="nr"><button data-d="undo" aria-label="${t('undo')}">${ic('arrow-u-up-left', 22)}</button><button data-d="redo" aria-label="${t('redo')}">${ic('arrow-u-up-right', 22)}</button><button class="done" data-d="close">${t('done')}</button></span></header>
 <h1>${esc(title)}</h1><svg class="pad" role="img" aria-label="${t('drawHere')}"><g class="old"></g><g class="live"></g></svg>
-<div class="tray"><div class="cl"></div><div class="tl">${tools.map(([k, c, tip]) => `<button data-k="${k}" aria-label="${t(k)}"><svg viewBox="0 0 30 110" aria-hidden="true">${tip}<rect y="34" width="30" height="90" rx="5" fill="${c}"/></svg></button>`).join('')}<button data-d="ruler" aria-label="${t('ruler')}"><svg viewBox="0 0 44 110" aria-hidden="true"><rect y="4" width="44" height="130" rx="5" fill="#EADFC0"/><path d="M44 16H30M44 28H36M44 40H30M44 52H36M44 64H30M44 76H36M44 88H30" stroke="#1F1A10" stroke-width="2.5"/></svg></button></div></div></div>`;
+<div class="tray"><div class="cl"></div><div class="tl">${tools.map(([k, c, tip]) => `<button data-k="${k}" aria-label="${t(k)}"><svg viewBox="0 0 30 110" aria-hidden="true">${tip}<rect y="34" width="30" height="90" rx="5" fill="${c}"/></svg></button>`).join('')}<button data-d="ruler" aria-label="${t('ruler')}"><svg viewBox="0 0 44 110" aria-hidden="true"><rect y="4" width="44" height="130" rx="5" fill="#E5E5E5"/><path d="M44 16H30M44 28H36M44 40H30M44 52H36M44 64H30M44 76H36M44 88H30" stroke="#111111" stroke-width="2.5"/></svg></button></div></div></div>`;
   const pad = root.querySelector('.pad'), old = pad.querySelector('.old'), now = pad.querySelector('.live');
   const scale = () => 1000 / pad.clientWidth;
   const fit = () => pad.clientWidth && pad.setAttribute('viewBox', `0 0 1000 ${pad.clientHeight * scale()}`);

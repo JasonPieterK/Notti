@@ -354,6 +354,43 @@ try {
     assert.ok(names.includes('Office.md') && names.includes('Office/Desks.csv'), names.join());
     assert.match(text(files.find(f => f.name === 'Office/Desks.csv')), /Name,Floor,Free\r\nWindow desk,2,Yes/);
   });
+  await step('pages inside pages', async () => {
+    await home(); await make(); await p.locator('.title').fill('Trip book'); await p.locator('.body > .b').first().click();
+    await type('Luggage'); await enter(); await type('Socks'); await enter(); await type('Ticket number');
+    // "Socks" goes under "Luggage", then the line becomes a page with it inside.
+    await p.locator('.b', { hasText: 'Socks' }).click(); await tool('Indent'); await p.locator('.b', { hasText: 'Luggage' }).click(); await tool('Block actions'); await sheet('Turn into'); await sheet('Page');
+    await p.locator('.body .pg', { hasText: 'Luggage' }).click(); await p.locator('.path', { hasText: 'Trip book' }).waitFor();
+    assert.equal(await p.locator('.title').inputValue(), 'Luggage'); assert.deepEqual((await body()).filter(b => b[1]), [['text', 'Socks']]);
+    await tool('Sub-page'); await p.waitForFunction(() => document.querySelector('.title')?.value === ''); await type('Bag'); await p.waitForTimeout(400);
+    assert.equal(await p.locator('.path a').count(), 3); await shot('60-subpage');
+    await p.locator('.path a', { hasText: 'Trip book' }).click(); await p.locator('.body .pg', { hasText: 'Luggage' }).waitFor();
+    await p.locator('.b', { hasText: 'Ticket number' }).click(); await tool('Block actions'); await sheet('Move to'); await sheet('Luggage'); await p.getByText('Moved to Luggage').waitFor();
+    assert.ok(!(await p.locator('.body').innerText()).includes('Ticket'));
+    await p.locator('.body .pg', { hasText: 'Luggage' }).click(); await p.locator('.body .b', { hasText: 'Ticket number' }).waitFor();
+    await p.waitForTimeout(400); await p.reload(); await p.locator('.body .b', { hasText: 'Ticket number' }).waitFor();
+  });
+  await step('page look and lock', async () => {
+    await action('Small text'); await p.locator('.note.small').waitFor(); await back();
+    await action('Lock page'); await p.locator('.note.locked').waitFor();
+    assert.equal(await p.locator('.body').getAttribute('contenteditable'), 'false'); assert.ok(await p.locator('.title').evaluate(e => e.readOnly)); assert.ok(await p.locator('.bar').isHidden());
+    await p.reload(); await p.locator('.note.locked.small').waitFor();
+    await tap('More'); await p.getByText(/^\d+ words$/).waitFor(); await shot('61-page-menu'); await sheet('Lock page'); await p.locator('.note:not(.locked) .body[contenteditable=true]').waitFor();
+  });
+  await step('settings', async () => {
+    await home(); await settings();
+    await p.getByLabel('Your name').fill('Sam'); await p.getByLabel('Workspace name').fill('Home office'); await p.getByLabel('Workspace name').blur();
+    const set = async (label, v) => p.getByLabel(label, { exact: true }).selectOption(v);
+    await set('Text size', 'l'); await set('Date format', 'ymd'); await set('Open at start', 'last'); await shot('62-settings');
+    assert.equal(await p.locator('html').getAttribute('data-size'), 'l');
+    const photo = p.waitForEvent('filechooser'); await tap('Choose your photo'); await (await photo).setFiles(new URL('art/cat.webp', root).pathname); await p.locator('.face img[src^=blob]').waitFor();
+    await p.reload(); await p.locator('.face img[src^=blob]').waitFor();
+    await p.getByText('How to use Notti').click(); await p.locator('.info li').nth(4).waitFor(); await back();
+    await home(); assert.equal(await p.locator('.phone .space b').innerText(), 'Home office'); await shot('63-home');
+    await p.locator('.phone .tree a', { hasText: 'Trip book' }).click(); await p.waitForTimeout(400);
+    await p.goto(url); await p.locator('.title').waitFor(); assert.equal(await p.locator('.title').inputValue(), 'Trip book');
+    await home(); await settings(); assert.equal(await p.getByLabel('Your name').inputValue(), 'Sam');
+    await set('Open at start', 'home'); await set('Text size', 'm'); await set('Date format', 'auto');
+  });
   await step('dark theme', async () => {
     await home(); await settings(); await p.getByLabel('Theme').selectOption('dark'); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('20-dark-settings');
     await home(); await shot('21-dark-home'); await p.locator('.phone .tr a').first().click(); await shot('22-dark-page'); await tap('More'); await shot('23-dark-actions');

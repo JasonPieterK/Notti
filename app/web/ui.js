@@ -1,6 +1,6 @@
 // Small shared parts: icons, messages, sheets and Back.
 import { t, lang } from './i18n.js';
-import { esc } from './store.js';
+import { esc, prefs, dateText } from './store.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const ic = (n, s = 20) => `<svg width="${s}" height="${s}" aria-hidden="true"><use href="icons.svg#${n}"/></svg>`;
@@ -74,7 +74,8 @@ export function when(ms) {
   const fmt = o => new Intl.DateTimeFormat(lang.now, o).format(ms), age = Date.now() - ms;
   if (age < 6e4) return t('now');
   if (localDay(new Date(ms)) === localDay()) return fmt({ hour: 'numeric', minute: '2-digit' });
-  return age < 6 * 864e5 ? fmt({ weekday: 'long' }) : fmt({ day: 'numeric', month: 'short', ...(age > 300 * 864e5 && { year: 'numeric' }) });
+  if (age < 6 * 864e5) return fmt({ weekday: 'long' });
+  return prefs.dates !== 'auto' ? dateText(ms, lang.now) : fmt({ day: 'numeric', month: 'short', ...(age > 300 * 864e5 && { year: 'numeric' }) });
 }
 export function pickFile(accept, run) {
   const i = Object.assign(document.createElement('input'), { type: 'file', accept, hidden: true });
