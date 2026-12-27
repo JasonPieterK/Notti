@@ -9,6 +9,7 @@ import { quiet, leaving, arrive, marks, glide, cascade } from './motion.js';
 import { mascot, wake, hop } from './mascot.js';
 import { intro, swatches, greeting } from './intro.js';
 import * as sync from './sync.js';
+import { openGraph, freshGraph } from './graph.js';
 import { accountHtml, accountClick } from './account.js';
 import { exportMarkdown, exportCsv, exportHtml, exportPdf, exportAll, importPick } from './export.js';
 
@@ -76,6 +77,7 @@ function draw() {
   if (page === 'search') return searchScreen(decodeURIComponent(id || ''));
   if (page === 'settings') return settingsScreen(id);
   if (page === 'trash') return trashScreen();
+  if (page === 'graph') return graphScreen(st.live(id) ? id : '', route()[2] === 'all');
   if (page === 'templates') return templatesScreen();
   if (page === 'inbox') return inboxScreen();
   homeScreen();
@@ -93,8 +95,8 @@ app.addEventListener('click', e => {
 const actions = {
   back, home: () => go('#/'), gallery: () => go('#/templates'), inbox: () => go('#/inbox'), search: () => go('#/search'),
   new: () => create(),
-  space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
-    act: { today: () => shut(today), templates: () => shut(() => go('#/templates')), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
+  space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('graph', 'graph', t('graph'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
+    act: { today: () => shut(today), templates: () => shut(() => go('#/templates')), graph: () => shut(() => { freshGraph(); go('#/graph'); }), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
   }),
   fold: b => { flip(prefs.closed, b.dataset.id); render(); },
   toggle: b => { flip(prefs.open, b.dataset.id); render(); },
@@ -254,7 +256,7 @@ function noteMenu(n, changed) {
   const flip_ = (k, b) => { const on = !n[k]; b.setAttribute('aria-checked', k === 'nolinks' ? !on : on); apply({ [k]: on }); };
   const options = sw('small', 'text-aa', 'smallText', n.small) + sw('wide', 'arrows-down-up', 'fullWidth', n.wide) + (n.db ? '' : sw('locked', 'lock-simple', 'lockPage', n.locked)) + sw('nolinks', 'link', 'backlinks', !n.nolinks);
   const words = (`${n.title} ${st.plain(n)}`.match(/[\p{L}\p{N}]+/gu) || []).length;
-  layer(`<h1>${t('actions')}</h1>${fonts}${group(options)}${group(tools)}${group(row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + row('share', 'export', t('share')) + row('copy', 'clipboard', t('copyPage')) + row('dup', 'copy', t('duplicate')) + row('move', 'arrow-elbow-up-right', t('move')) + (st.live(n.parent)?.db ? row('asTemplate', 'file-plus', t('asTemplate')) : '') + row('del', 'trash', t('del'), 'data-bad'))}${group(row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover')) + row('path', 'folder', t('path')))}<p class="words">${count('words', words)}</p>`, {
+  layer(`<h1>${t('actions')}</h1>${fonts}${group(options)}${group(tools)}${group(row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + row('share', 'export', t('share')) + row('copy', 'clipboard', t('copyPage')) + row('dup', 'copy', t('duplicate')) + row('move', 'arrow-elbow-up-right', t('move')) + (st.live(n.parent)?.db ? row('asTemplate', 'file-plus', t('asTemplate')) : '') + row('del', 'trash', t('del'), 'data-bad'))}${group(row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover')) + row('path', 'folder', t('path')) + row('graph', 'graph', t('graph.see')))}<p class="words">${count('words', words)}</p>`, {
     act: {
       font: b => { press(b); apply({ font: b.dataset.id }); },
       small: b => flip_('small', b), wide: b => flip_('wide', b), nolinks: b => flip_('nolinks', b),
@@ -287,6 +289,7 @@ function noteMenu(n, changed) {
       icon: () => pickIcon(n, apply),
       cover: () => decorate(n, apply),
       path: () => showPath(n),
+      graph: () => shut(() => { freshGraph(); go('#/graph/' + n.id); }),
     },
   });
 }
@@ -442,6 +445,15 @@ function searchScreen(tag) {
   input.focus();
 }
 
+// ---- Graph
+function graphScreen(id, all) {
+  const head = `<header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('graph')}</h1></header>`;
+  if (!listed().length) { app.innerHTML = shell(`<div class="scroll plain">${head}<div class="calm">${mascot('look', 96)}<p>${t('graph.empty')}</p></div></div>`); return; }
+  app.innerHTML = shell('<div class="graph"></div>');
+  // The two views change places, so Back leaves the graph.
+  leave = openGraph($('.graph'), { id, all, head, go, again: render, show: x => { history.replaceState(history.state, '', `#/graph/${id}${x ? '/all' : ''}`); render(); } });
+}
+
 // ---- Trash
 function trashScreen() {
   // A page that went to Trash with its parent shows as part of the parent.
@@ -534,7 +546,7 @@ function settingsScreen(id) {
     if (a === 'spaceIcon') pickIcon({ icon: prefs.spaceIcon }, x => { prefs.spaceIcon = x.icon; keep(); render(); });
     if (a === 'trash') go('#/trash');
     if (a === 'howto') info('howto', ['how.1', 'how.2', 'how.3', 'how.4', 'how.5']);
-    if (a === 'news') info('news', ['news.1', 'news.2', 'news.3', 'news.4']);
+    if (a === 'news') info('news', ['news.1', 'news.2', 'news.3', 'news.4', 'news.5']);
     if (a === 'backup') saveBackup();
     if (a === 'import') importPick(render);
     if (a === 'exportAll') exportAll().catch(e => { console.error(e); toast(t('failed')); });
