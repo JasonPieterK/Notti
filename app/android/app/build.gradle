@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.notti'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.notti'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+    }
+    signingConfigs {
+        // Test key only. It is public, so a store build must use another key.
+        // It is in the repo so that a new test version installs over the old one and keeps the notes.
+        test { storeFile file('test.keystore'); storePassword 'android'; keyAlias 'test'; keyPassword 'android' }
+    }
+    buildTypes {
+        release {
+            applicationIdSuffix '.test'
+            signingConfig signingConfigs.test
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    sourceSets { main { assets.srcDirs = ['../../web'] } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

@@ -1,6 +1,6 @@
 # Notti plan
 
-Status: draft, waiting for approval.
+Status: approved. Steps 1 to 4 are in the first Android test app.
 
 ## Decisions
 
@@ -8,8 +8,8 @@ Status: draft, waiting for approval.
 |---|---|
 | Audience | Public, beginners |
 | Price | Free |
-| First platform | Web. No desktop or mobile app until the owner says so |
-| Code | Rust core in the browser, web screens. PHP and MySQL on cPanel for sync (proposed) |
+| Platforms | Web screens, also packed as an Android app (the owner asked for the APK). No desktop or iPhone app until the owner says so |
+| Code | Rust core as WebAssembly (search now, sync later), web screens in `app/web`. The Android app shows the same files. PHP and MySQL on cPanel for sync (proposed) |
 | Storage | Notes are saved on the device first. An account is needed only for sync |
 | Privacy | Synced notes are encrypted and recoverable. The server can technically unlock them |
 | Sync | Edits merge automatically. Notti asks only when a note was deleted on one device and edited on another |
@@ -25,10 +25,10 @@ Status: draft, waiting for approval.
 
 Launch comes after step 8.
 
-1. Design screens
-2. Editor: blocks, slash menu, tables, quick capture, offline
-3. Organizing: folders, subpages, tags, backlinks, daily notes, templates
-4. Apple Notes set: drawing tools, media, covers, stickers
+1. Design screens (done)
+2. Editor: blocks, slash menu, tables, quick capture, offline (done)
+3. Organizing: folders, subpages, tags, backlinks, daily notes, templates (done)
+4. Apple Notes set: drawing tools, media, covers, stickers (done, without scanning and locked notes)
 5. Databases, canvas, graph view
 6. Sync, sign-in, encryption, recovery
 7. Editing together, web share links, on-device AI search

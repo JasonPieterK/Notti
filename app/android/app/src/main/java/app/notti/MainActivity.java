@@ -1,0 +1,239 @@
+package app.notti;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
+/** Shows the web app from the files inside the APK. Nothing comes from the internet. */
+public class MainActivity extends Activity {
+    // Android reserves this name for files inside an app, so it can never be a real website.
+    private static final String HOST = "appassets.androidplatform.net", START = "https://" + HOST + "/index.html";
+    private static final Map<String, String> TYPES = Map.of("html", "text/html", "js", "text/javascript", "css", "text/css",
+            "svg", "image/svg+xml", "wasm", "application/wasm", "webp", "image/webp", "woff2", "font/woff2", "txt", "text/plain");
+    private static final int PICK = 1, SAVE = 2, MIC = 3;
+
+    private WebView web;
+    private ValueCallback<Uri[]> picked;
+    private Uri photo;
+    private PermissionRequest mic;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        open();
+    }
+
+    private void open() {
+        web = new WebView(this);
+        web.setBackgroundColor(getColor(R.color.paper));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        web.addJavascriptInterface(new Bridge(), "Android");
+        web.setWebViewClient(new Pages());
+        web.setWebChromeClient(new Chrome());
+        setContentView(web);
+        ViewGroup page = (ViewGroup) web.getParent();
+        page.setBackgroundColor(getColor(R.color.paper));
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Newer Android draws apps behind the system bars. Keep the page between them and above the keyboard.
+            getWindow().setDecorFitsSystemWindows(false);
+            page.setOnApplyWindowInsetsListener((v, in) -> {
+                Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        web.loadUrl(START);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack(); else moveTaskToBack(true);
+    }
+
+    @Override
+    protected void onDestroy() {
+        web.destroy();
+        super.onDestroy();
+    }
+
+    private class Pages extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+            Uri u = r.getUrl();
+            if (!HOST.equals(u.getHost())) return null;
+            String path = String.valueOf(u.getPath()).substring(1);
+            try {
+                InputStream in = getAssets().open(path);
+                return new WebResourceResponse(TYPES.get(path.substring(path.lastIndexOf('.') + 1)), "utf-8", in);
+            } catch (IOException e) {
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
+            }
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+            return !HOST.equals(r.getUrl().getHost()); // stay in the app
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+            // Android closed the page to free memory. Notes are saved, so open it again.
+            ((ViewGroup) v.getParent()).removeView(v);
+            v.destroy();
+            open();
+            return true;
+        }
+    }
+
+    private class Chrome extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams p) {
+            finishPick(null);
+            picked = done;
+            boolean image = p.getAcceptTypes().length > 0 && p.getAcceptTypes()[0].startsWith("image/");
+            Intent get = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
+            Intent choose = Intent.createChooser(get, null);
+            if (image && Build.VERSION.SDK_INT >= 29) {
+                try {
+                    // The camera app needs a place for the photo.
+                    ContentValues c = new ContentValues();
+                    c.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                    photo = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c);
+                    Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo)
+                            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    if (photo != null) choose.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] {camera});
+                } catch (RuntimeException e) {
+                    photo = null; // No shared storage: offer the gallery only.
+                }
+            }
+            return start(choose, PICK) || finishPick(null);
+        }
+
+        @Override
+        public void onPermissionRequest(PermissionRequest r) {
+            boolean onlyMic = r.getResources().length == 1 && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r.getResources()[0]);
+            if (!onlyMic || !HOST.equals(r.getOrigin().getHost())) {
+                r.deny();
+            } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                r.grant(r.getResources());
+            } else {
+                mic = r;
+                requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, MIC);
+            }
+        }
+    }
+
+    private boolean start(Intent i, int code) {
+        try {
+            startActivityForResult(i, code);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            return false;
+        }
+    }
+
+    private boolean finishPick(Uri uri) {
+        if (photo != null && !photo.equals(uri)) getContentResolver().delete(photo, null, null); // the empty place for the camera
+        photo = null;
+        if (picked != null) picked.onReceiveValue(uri == null ? null : new Uri[] {uri});
+        picked = null;
+        return true;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        if (code != MIC || mic == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) mic.grant(mic.getResources()); else mic.deny();
+        mic = null;
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        Uri uri = data == null ? null : data.getData();
+        if (code == PICK) finishPick(result != RESULT_OK ? null : uri != null ? uri : photo);
+        if (code == SAVE && result == RESULT_OK && uri != null) new Thread(() -> copyBackup(uri)).start();
+    }
+
+    // ---- Backup: the page writes a private file in pieces, then the user chooses where the copy goes.
+    private File backupFile() {
+        return new File(getCacheDir(), "backup.json");
+    }
+
+    private void copyBackup(Uri to) {
+        boolean ok = false;
+        try (InputStream in = new FileInputStream(backupFile()); OutputStream out = getContentResolver().openOutputStream(to, "wt")) {
+            byte[] b = new byte[65536];
+            for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+            ok = true;
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.e("Notti", "Backup failed", e);
+        }
+        backupFile().delete();
+        boolean done = ok;
+        runOnUiThread(() -> web.evaluateJavascript("backupDone(" + done + ")", null));
+    }
+
+    /** What the page can ask Android to do. */
+    private class Bridge {
+        @JavascriptInterface
+        public void share(String title, String text) {
+            Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, text);
+            runOnUiThread(() -> startActivity(Intent.createChooser(i, null)));
+        }
+
+        @JavascriptInterface
+        public void backupStart() {
+            backupFile().delete();
+        }
+
+        @JavascriptInterface
+        public boolean backupPart(String part) {
+            try (OutputStream out = new FileOutputStream(backupFile(), true)) {
+                out.write(part.getBytes(StandardCharsets.UTF_8));
+                return true;
+            } catch (IOException e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void backupSave(String name) {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
+            runOnUiThread(() -> start(i, SAVE));
+        }
+    }
+}
