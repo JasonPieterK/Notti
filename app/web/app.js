@@ -208,7 +208,7 @@ function noteScreen(n) {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
     $('.crumb').innerHTML = `<b>${esc(titleOf(n))}</b><small>${parent ? esc(titleOf(parent)) : ic('lock-simple', 13) + t('private')}</small>`;
     $('.meta').innerHTML = tags.map(x => `<a href="#/search/${encodeURIComponent(x)}">#${esc(x)}</a>`).join('') + (links.length && !n.nolinks ? `<button data-n="links">${ic('link', 17)}${count('linked', links.length)}</button>` : '');
-    $('.use').innerHTML = isDb || isRow || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="chips">${suggested().map(x => `<button data-n="use" data-id="${x.id}"><i class="emo">${x.icon}</i>${esc(inLang(x.title))}</button>`).join('')}<button data-n="db">${t('db')}</button><button data-n="templates">${t('moreTemplates')}</button></div>`;
+    $('.use').innerHTML = isDb || isRow || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="tcs">${suggested().map(x => built(x, `data-n="use" data-id="${x.id}"`)).join('')}</div><div class="chips"><button data-n="db">${t('db')}</button><button data-n="templates">${t('moreTemplates')}</button></div>`;
   }
   function look() {
     const c = $('.cov');
@@ -361,15 +361,16 @@ function pageHtml(blocks) {
 }
 const insideOf = (built, own, max) => built?.db ? sampleTable(built.db, built.rows, lang.now === 'id' ? 1 : 0) : pageHtml((built ? fromTemplate(built) : own).blocks.slice(0, max));
 let only = ''; // the group on show
+/** A template as a small picture of its page, with its name under it. */
+const card = (id, icon, name, colour, inner, attrs = `data-t_="${esc(id)}" data-key="${esc(id)}"`) => `<button class="tc" ${attrs} data-tone="${colour}" aria-label="${esc(name)}"><span class="mini" aria-hidden="true"><span class="body">${inner}</span></span><b>${icon}<span>${esc(name)}</span></b></button>`;
+const built = (x, attrs) => card(x.id, `<i class="emo">${x.icon}</i>`, inLang(x.title), GROUPS[x.group], insideOf(x, null, 5), attrs);
 function templatesScreen() {
-  const card = (id, icon, name, colour, inner) => `<button class="tc" data-t_="${esc(id)}" data-key="${esc(id)}" data-tone="${colour}" aria-label="${esc(name)}"><span class="mini" aria-hidden="true"><span class="body">${inner}</span></span><b>${icon}<span>${esc(name)}</span></b></button>`;
-  const built = x => card(x.id, `<i class="emo">${x.icon}</i>`, inLang(x.title), GROUPS[x.group], insideOf(x, null, 5));
   const mine = st.ownTemplates(), you = forYou(prefs.uses).slice(0, 6), groups = Object.keys(GROUPS);
   const part = (title, cards, c = '') => `<section class="tgr"><h2>${title}</h2><div class="tcs ${c}">${cards.join('')}</div></section>`;
   const list = all => {
     const own = mine.length ? part(t('yourTemplates'), mine.map(n => card(n.id, pageIcon(n), n.tpl, tone(n.id), n.db ? '' : insideOf(null, n, 5)))) : '';
-    if (only) return part(t('tg.' + only), TEMPLATES.filter(x => x.group === only).map(built));
-    return (you.length ? part(t('forYou'), you.map(built), 'side') : '') + own + (all ? groups : groups.slice(0, 1)).map(g => part(t('tg.' + g), TEMPLATES.filter(x => x.group === g).map(built))).join('') + (mine.length || !all ? '' : `<p class="lead">${t('noOwnTemplates')}</p>`);
+    if (only) return part(t('tg.' + only), TEMPLATES.filter(x => x.group === only).map(x => built(x)));
+    return (you.length ? part(t('forYou'), you.map(x => built(x)), 'side') : '') + own + (all ? groups : groups.slice(0, 1)).map(g => part(t('tg.' + g), TEMPLATES.filter(x => x.group === g).map(x => built(x)))).join('') + (mine.length || !all ? '' : `<p class="lead">${t('noOwnTemplates')}</p>`);
   };
   const whole = quiet() || wideScreen.matches; // on a phone the lower groups come after the slide
   app.innerHTML = shell(`<div class="scroll plain gal"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('templates')}</h1></header><div class="chips flt_" role="group">${['', ...groups].map(g => `<button data-g="${g}" aria-pressed="${g === only}">${t(g ? 'tg.' + g : 'all')}</button>`).join('')}</div><div class="tl__">${list(whole)}</div></div>`);
