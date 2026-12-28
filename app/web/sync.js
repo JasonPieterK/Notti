@@ -104,7 +104,7 @@ function hash(x) {
   return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
 /** A new page with nothing in it yet is not sent. */
-const skip = n => !state.known[n.id] && !n.parent && !n.starter && st.isBlank(n);
+const skip = n => n.kept || !state.known[n.id] && !n.parent && !n.starter && st.isBlank(n);
 
 export function run() {
   if (!key || !session || !state || navigator.onLine === false) return Promise.resolve();
@@ -148,13 +148,30 @@ async function cycle() {
   mine.at = status.at = Date.now();
   await st.kvPut('sync', mine);
 }
+// ---- Settings that follow the person. One item beside the pages.
+const SHARED = ['name', 'space', 'theme', 'accent', 'textSize', 'lang', 'week', 'dates', 'kind', 'goal', 'count', 'spell', 'font', 'width', 'lead', 'author', 'paper', 'onlyDone'];
+const shared = () => Object.fromEntries(SHARED.map(k => [k, st.prefs[k]]));
+function applyPrefs(seq, theirs, saves, changed) {
+  const known = state.known.prefs;
+  if (!theirs || (known && (known[0] >= seq || hash(shared()) !== known[1]))) return; // changed here: ours goes up
+  for (const k of SHARED) if (typeof theirs[k] === typeof st.prefs[k]) st.prefs[k] = theirs[k];
+  state.known.prefs = [seq, hash(shared())];
+  saves.push(st.savePrefs());
+  changed.push('prefs');
+}
 function apply({ id, seq, note }, saves, changed) {
+  if (id === 'prefs') return applyPrefs(seq, note, saves, changed);
+  if (id.startsWith('h-')) { // one older version of a page; it never changes
+    if (note) { saves.push(st.historyPut(String(note.page), note.at, note.v)); state.known[id] = [seq, `h:${note.page}`]; } else state.known[id] = [seq, 'gone'];
+    return;
+  }
   const local = st.notes.get(id), known = state.known[id];
   // Seen already, such as our own write coming back. A page deleted here since then must stay deleted.
   if (known && known[0] >= seq) return;
   const edited = local && !skip(local) && (!known || hash(local) !== known[1]);
   if (note === null) {
-    if (local && !edited) { saves.push(st.erase(id)); changed.push(id); }
+    // Erased on another device. It waits in Trash here, and is not sent back.
+    if (local && !edited) { local.kept = true; local.deleted ||= Date.now(); saves.push(st.saveNote(local)); changed.push(id); }
     state.known[id] = [seq, local && edited ? '' : 'gone']; // edited here: it goes up again
     return;
   }
@@ -175,7 +192,7 @@ async function push(mine) {
   const write = async (id, note) => {
     const known = mine.known[id];
     const seq = await (await call('/rest/v1/rpc/push_item', { method: 'POST', json: { item_id: id, body: await C.sealJson(key, note, id), gone: note === null, base: known?.[0] || 0 } })).json();
-    if (seq) mine.known[id] = [seq, note === null ? 'gone' : hash(note)];
+    if (seq) mine.known[id] = [seq, note === null ? 'gone' : id.startsWith('h-') ? `h:${note.page}` : hash(note)];
     else { mine.seq = 0; again = true; } // someone else wrote first: read everything again
   };
   for (const n of [...st.notes.values()]) {
@@ -185,7 +202,21 @@ async function push(mine) {
     for (const f of st.filesOf(note)) await upload(mine, f);
     await write(note.id, note);
   }
-  for (const [id, [, h]] of Object.entries(mine.known)) if (h !== 'gone' && !st.notes.has(id) && state === mine) await write(id, null);
+  for (const [id, [, h]] of Object.entries(mine.known)) if (id !== 'prefs' && !h.startsWith('h:') && h !== 'gone' && !st.notes.has(id) && state === mine) await write(id, null);
+  await history(mine, write);
+  if (state === mine && mine.known.prefs?.[1] !== hash(shared())) await write('prefs', shared());
+}
+/** Page history goes too. A page deleted forever takes its versions off the server. */
+async function history(mine, write) {
+  for (const key of await st.historyKeys()) {
+    const cut = key.lastIndexOf(':'), page = key.slice(0, cut), at = +key.slice(cut + 1), id = `h-${page}-${at}`;
+    if (state !== mine) return;
+    if (mine.known[id] || id.length > 80 || !st.notes.has(page)) continue;
+    const v = await st.historyGet(key);
+    for (const f of st.filesOf({ blocks: [], ...v })) await upload(mine, f);
+    await write(id, { page, at, v });
+  }
+  for (const [id, [, h]] of Object.entries(mine.known)) if (h.startsWith('h:') && !st.notes.has(h.slice(2)) && state === mine) await write(id, null);
 }
 const path = id => `${session.user}/${encodeURIComponent(id)}`;
 async function upload(mine, id) {

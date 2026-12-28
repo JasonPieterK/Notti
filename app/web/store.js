@@ -14,7 +14,7 @@ export const ACCENTS = ['', 'tomato', 'egg', 'leaf', 'sky', 'plum', 'berry'];
 export const FONTS = ['', 'serif', 'mono'];
 // `folders` is only read to turn the folders of version 0.1 into pages.
 export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, name: '', photo: '', space: '', spaceIcon: '', dates: 'auto', textSize: 'm', start: 'home', last: '', accent: '', uses: [], graph: {}, intro: false, tip: false, ob: null,
-  kind: 'fiction', goal: 60000, count: true, spell: true, font: '', width: 'm', lead: 'm', author: '', paper: 'a4', onlyDone: false, remind: true, backedUp: '', since: '' };
+  kind: 'fiction', goal: 60000, count: true, spell: true, font: '', width: 'm', lead: 'm', author: '', paper: 'a4', onlyDone: false, remind: true, backedUp: '', since: '', keep: true, install: '', syncAsked: false };
 export const events = { failed: () => {}, saved: () => {} };
 // Making a date writer is slow, so each one is made once. A phone can change its time zone while the app is in the background.
 const writers = new Map;
@@ -51,12 +51,11 @@ export async function load() {
   core = (await WebAssembly.instantiate(await (await fetch('core.wasm')).arrayBuffer())).instance.exports;
   Object.assign(prefs, await req(db.transaction('kv').objectStore('kv').get('prefs')));
   for (const n of await req(db.transaction('notes').objectStore('notes').getAll())) notes.set(n.id, n);
-  const old = Date.now() - 30 * 864e5;
-  for (const n of [...notes.values()]) if (n.deleted && n.deleted < old) await erase(n.id);
   notes.forEach(index);
   await foldersToPages(prefs.folders);
   dropUnusedFiles();
 }
+/** Only the person empties Trash: nothing in it is removed by time. */
 export const kvGet = k => req(db.transaction('kv').objectStore('kv').get(k));
 export const kvPut = (k, v) => write('kv', s => (v == null ? s.delete(k) : s.put(v, k)));
 export const putFile = (id, blob) => write('files', s => s.put(blob, id));
@@ -93,6 +92,15 @@ function keepVersion(tx, old, force) {
     h.put({ at: old.updated, ...Object.fromEntries(PARTS.flatMap(k => old[k] === undefined ? [] : [[k, old[k]]])) }, `${old.id}:${String(now).padStart(15, '0')}`);
     keys.filter((k, i) => now - timeOf(k) > 30 * 864e5 || i <= keys.length - 50).forEach(k => h.delete(k));
   };
+}
+export const historyKeys = () => req(db.transaction('history').objectStore('history').getAllKeys());
+export const historyGet = key => req(db.transaction('history').objectStore('history').get(key));
+/** A version made on another device. It is cleaned like any page from outside. */
+export function historyPut(page, at, v) {
+  const clean = fixNote({ ...v, id: page, updated: v?.at });
+  if (!clean || !Number.isSafeInteger(at)) return Promise.resolve();
+  const part = { at: clean.updated, ...Object.fromEntries(PARTS.flatMap(k => v[k] === undefined ? [] : [[k, clean[k]]])) };
+  return write('history', s => s.put(part, `${page}:${String(at).padStart(15, '0')}`));
 }
 /** Older versions of a page, newest first. */
 export const versions = async id => (await req(db.transaction('history').objectStore('history').getAll(rangeOf(id)))).reverse();
@@ -227,7 +235,7 @@ export async function trash(n) {
 }
 export async function restorePage(n) {
   const at = n.deleted;
-  for (const x of [n, ...inside(n.id).filter(x => x.deleted === at)]) { x.deleted = 0; await saveNote(x); }
+  for (const x of [n, ...inside(n.id).filter(x => x.deleted === at)]) { x.deleted = 0; delete x.kept; await saveNote(x); }
 }
 export async function eraseTree(n) {
   for (const x of [n, ...inside(n.id).filter(x => x.deleted === n.deleted)]) await erase(x.id);
@@ -370,9 +378,10 @@ function fixDb(db) {
   }));
   if (!views.length) views.push({ id: uid(), name: 'Table', type: 'table', filters: [], sort: [], hidden: [], calc: {} });
   const templates = list(db.templates, 50).filter(x => own(x?.id)).map(x => ({ id: x.id, name: str(x.name, 200), title: str(x.title, 500), icon: ICON.test(x.icon) ? x.icon : '', vals: fixVals(x.vals), blocks: list(x.blocks, 2000).map(fixBlock).filter(Boolean) }));
-  return { props, views, view: views.some(v => v.id === db.view) ? db.view : views[0].id, templates };
+  const gone = list(db.gone, 100).filter(p => own(p?.id) && PROP_TYPES.includes(p.type)).map(p => ({ ...fixDb({ props: [p], views: [] }).props[0] }));
+  return { props, views, view: views.some(v => v.id === db.view) ? db.view : views[0].id, templates, ...(gone.length && { gone }) };
 }
-const PAGE_FLAGS = ['small', 'wide', 'locked', 'nolinks']; // the page's own look and lock
+const PAGE_FLAGS = ['small', 'wide', 'locked', 'nolinks', 'kept']; // the page's own look and lock
 export function fixNote(n) {
   if (!n || !id(n.id) || !Array.isArray(n.blocks)) return null;
   const blocks = n.blocks.map(fixBlock).filter(Boolean);

@@ -400,7 +400,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     layer(`<h1>${t(type)}</h1><div class="fmt">${moves}</div>${group(own)}${group((type === 'page' || type === 'db' ? '' : wide('dup', 'copy', 'duplicate')) + wide('moveTo', 'arrow-elbow-up-right', 'move') + wide('del', 'trash', 'removeItem'))}`, {
       act: {
         up: then(() => shift(el, -1)), down: then(() => shift(el, 1)), indent: then(() => indent(el, 1)), outdent: then(() => indent(el, -1)),
-        dup: then(() => copy(el)), del: then(() => remove(el)),
+        dup: then(() => copy(el)), del: then(() => { remove(el); toast(t('deleted'), t('undo'), () => undo()); }),
         turn: () => turnSheet(el), colour: () => colourSheet(el), moveTo: () => moveSheet(el),
         openDb: then(() => go('#/n/' + b.n)),
         edit: then(() => type === 'draw' ? sketch(el) : ask(t('eq'), b.s, { area: true }, s => redo_(el, x => { x.s = s; }))),

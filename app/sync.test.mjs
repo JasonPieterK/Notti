@@ -87,7 +87,7 @@ try {
     assert.match(recovery, /^([2-9A-Z]{4}-){5}[2-9A-Z]{4}$/);
     await tap(a, 'I saved it');
     await a.getByText(/Last synced/).waitFor(); await shot(a, 's4-on');
-    assert.equal(count('items'), 1); assert.equal(await uploads(), 1);
+    assert.equal(count('items'), 2); assert.equal(await uploads(), 1); // the page, and the settings
   });
   await step('nothing readable reaches the server', async () => {
     const all = sent.join('\n') + await stored();
@@ -130,7 +130,8 @@ try {
   });
   await step('delete forever travels; a later edit wins over a delete', async () => {
     await a.evaluate(async () => (await import('./store.js')).erase('n2')); await synced(a); await synced(b);
-    assert.ok(!(await read(b)).some(n => n.id === 'n2'));
+    assert.equal((await read(b)).find(n => n.id === 'n2').deleted, true); // it waits in Trash there
+    await synced(b); await synced(a); assert.ok(!(await read(a)).some(n => n.id === 'n2'));
     await write(b, { id: 'n3', title: 'Keep me' }); await synced(b); await synced(a);
     await a.evaluate(async () => (await import('./store.js')).erase('n3'));
     await write(b, { id: 'n3', title: 'Keep me, edited' }); await synced(b); await synced(a);
@@ -140,6 +141,15 @@ try {
     await write(a, { id: 'n4', title: 'Short lived' }); await synced(a);
     await a.evaluate(async () => (await import('./store.js')).erase('n4')); await synced(a); await synced(b);
     for (const p of [a, b]) assert.ok(!(await read(p)).some(n => n.id === 'n4'));
+  });
+  await step('settings follow', async () => {
+    await a.evaluate(async () => { const st = await import('./store.js'); st.prefs.author = 'A. Writer'; await st.savePrefs(); });
+    await synced(a); await synced(b);
+    assert.equal(await b.evaluate(async () => (await import('./store.js')).prefs.author), 'A. Writer');
+  });
+  await step('page history follows', async () => {
+    await write(a, { id: 'n6', title: 'Old name' }); await write(a, { id: 'n6', title: 'New name' }); await synced(a); await synced(b);
+    assert.equal(await b.evaluate(async () => (await (await import('./store.js')).versions('n6'))[0]?.title), 'Old name');
   });
   await step('delete synced data empties the server; the other device stops', async () => {
     await settings(a); await tap(a, 'Delete synced data'); await a.locator('#layer').getByRole('button', { name: 'Delete synced data', exact: true }).click();
