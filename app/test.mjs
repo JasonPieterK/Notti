@@ -32,7 +32,8 @@ try {
   await step('introduction', async () => {
     await p.goto(url);
     await shot('01-welcome');
-    await tap('Indonesia'); await p.getByText('Catat sekarang.').waitFor(); await tap('English');
+    const say = async v => { await p.locator('.lang').click(); await p.locator('.sheet .pk', { hasText: v }).click(); await p.waitForTimeout(500); };
+    await say('Indonesia'); await p.getByText('Catat sekarang.').waitFor(); await say('English');
 await tap('Get started');
     await p.locator('.nm').fill('Mia <b>'); await shot('02-name'); await tap('Continue');
     await p.locator('.bt').fill('The Salt <Road>'); await p.locator('.intro [data-id=nonfiction]').click(); await p.locator('.intro [data-id=fiction]').click(); await shot('02-book'); await tap('Continue');
@@ -45,7 +46,7 @@ await tap('Get started');
   await step('book: chapters, order, status', async () => {
     const names = () => p.locator('.chl b').allInnerTexts();
     await p.locator('.bkc a').first().click(); await p.locator('.chl li').nth(2).waitFor(); await shot('05-book');
-    await p.locator('.bkbox [data-add]').click(); assert.deepEqual(await names(), ['Chapter 1', 'Chapter 2', 'Chapter 3', 'Chapter 4']);
+    await p.locator('.bkbox [data-add=ch]').click(); assert.deepEqual(await names(), ['Chapter 1', 'Chapter 2', 'Chapter 3', 'Chapter 4']);
     await p.getByRole('button', { name: 'Move Chapter 4' }).press('ArrowUp'); assert.deepEqual(await names(), ['Chapter 1', 'Chapter 2', 'Chapter 4', 'Chapter 3']);
     const a = await p.locator('.grip').nth(3).boundingBox(), z = await p.locator('.grip').first().boundingBox();
     await p.mouse.move(a.x + 20, a.y + 20); await p.mouse.down(); await p.mouse.move(z.x + 20, z.y + 4, { steps: 8 }); await p.mouse.up();
@@ -55,8 +56,32 @@ await tap('Get started');
     await shot('05-chapter'); await p.waitForTimeout(900); await p.reload(); await p.locator('.chbox').waitFor();
     assert.equal(await p.locator('.chbox .sum').inputValue(), 'Ana <leaves> home'); assert.match(await p.locator('[data-status] em').innerText(), /^Draft$/);
     await back(); await p.locator('.chl li').first().waitFor(); assert.deepEqual(await names(), ['Chapter 3', 'Chapter 1', 'Chapter 2', 'Chapter 4']);
-    assert.match(await p.locator('.bkh small').innerText(), /^6 of 90,000 words$/); assert.match(await p.locator('.chl li').first().innerText(), /Ana <leaves> home[\s\S]*Draft/);
+    assert.match(await p.locator('.bkh small').first().innerText(), /^6 of 90,000 words$/); assert.match(await p.locator('.chl li').first().innerText(), /Ana <leaves> home[\s\S]*Draft/);
     await back(); await p.locator('.bkc .go', { hasText: 'Chapter 3' }).waitFor();
+    await p.locator('.bkc > a').first().click(); await p.locator('.bkh').waitFor();
+    // words a day
+    const inTen = new Date(Date.now() + 9 * 864e5).toLocaleDateString('en-CA');
+    await p.locator('.due input').fill(inTen); assert.match(await p.locator('.bkh').innerText(), /6 of 9,000 words today · 10 days left/);
+    // parts and cards
+    await p.locator('.bkbox [data-add=part]').click(); await p.getByRole('button', { name: 'Move Part 1' }).press('ArrowUp');
+    assert.deepEqual(await names(), ['Chapter 3', 'Chapter 1', 'Chapter 2', 'PART 1', 'Chapter 4']);
+    await p.locator('[data-view]').click(); await p.locator('.sheet .pk', { hasText: 'Cards' }).click(); await p.locator('.chl.cards').waitFor(); await p.waitForTimeout(400); await shot('05-cards');
+    const c = await p.locator('.cards .grip').nth(1).boundingBox(), d = await p.locator('.cards .grip').first().boundingBox();
+    await p.mouse.move(c.x + 20, c.y + 20); await p.mouse.down(); await p.mouse.move(d.x + 20, d.y + 20, { steps: 8 }); await p.mouse.up();
+    assert.deepEqual((await names()).slice(0, 2), ['Chapter 1', 'Chapter 3']);
+    // a scene, with a new person named from the text
+    await p.locator('.cards a', { hasText: 'Chapter 3' }).click(); await p.locator('.scenes [data-add=ch]').click(); await p.locator('.scenes a').click(); await p.locator('.chbox').waitFor();
+    await p.locator('.body .b').first().click(); await p.keyboard.type('Then came @Ana'); await p.locator('.menu button', { hasText: 'New person: Ana' }).click(); await p.keyboard.type('home.'); await p.waitForTimeout(900);
+    await p.locator('.body a[data-note]').click(); await p.locator('.inch a', { hasText: 'Scene 1' }).waitFor(); await shot('05-person');
+    // the whole book, in order
+    const doc = await p.evaluate(async () => { const st = await import('./store.js'), bk = await import('./book.js'), dx = await import('./docx.js'); const b = bk.books()[0]; return { words: bk.bookDoc(b).blocks.map(x => x.h), done: bk.bookDoc(b, true).blocks.length, xml: await new Blob(dx.docx(bk.bookDoc(b).blocks)).text() }; });
+    const at = x => doc.words.findIndex(h => h?.includes(x));
+    assert.ok(at('The road was white') > 0 && at('Then came') > at('The road was white') && !doc.words.join().includes('leaves'), JSON.stringify(doc.words));
+    assert.ok(doc.xml.includes('word/document.xml') && doc.xml.includes('The Salt &lt;Road&gt;') && doc.xml.includes('Then came') && doc.xml.includes('>Ana<'));
+    await p.goto(url + '#/n/' + await p.evaluate(async () => (await import('./book.js')).books()[0].id)); await p.locator('.bkh').waitFor();
+    await p.locator('[data-n=more]').click(); await p.locator('.sheet [data-l=export]').click(); await p.waitForTimeout(500);
+    const [file] = await Promise.all([p.waitForEvent('download'), p.locator('.sheet [data-l=docx]').click()]); assert.equal(file.suggestedFilename(), 'The Salt Road.docx'); await file.saveAs((shots || '/tmp') + '/book.docx');
+    await p.goto(url); await p.locator('.bkc').waitFor();
     // the note the later steps search for and link to
     await p.locator('.dock').getByRole('button', { name: 'New page' }).click(); await p.keyboard.type('Eggs and shallots for Sunday'); await p.waitForTimeout(500); await back(); await p.locator('.home').waitFor();
   });
@@ -254,7 +279,7 @@ await tap('Get started');
     assert.ok(!Object.values(file.files).some(v => v.startsWith('data:text/')));
   });
   const db = p.locator('.dbpage, .b[data-t=db]').first();
-  const view = name => db.getByRole('tab', { name, exact: true }).click();
+  const view = async name => { await db.locator('[data-d=views]').click(); await p.locator('.sheet .pk').getByText(name, { exact: true }).click(); await p.waitForTimeout(400); };
   const names = () => db.locator('.dt .rn span').allInnerTexts();
   const cell = (row, prop) => db.locator('.dt tbody tr', { has: p.locator('.rn', { hasText: row }) }).getByRole('button', { name: new RegExp(`^${prop}:`) });
   const addRow = async title => { await db.locator('.vbar .nw').click(); await p.locator('.props .pr_').first().waitFor(); await p.locator('.title').fill(title); await p.waitForTimeout(400); await back(); await db.locator('.vbar').waitFor(); };
@@ -293,9 +318,9 @@ await tap('Get started');
     await p.locator('.pv_', { hasText: 'In progress' }).waitFor();
     await p.locator('.pv_[aria-label^="Due date"]').click(); await p.locator('.sheet [name=s]').fill(new Date().toISOString().slice(0, 10)); await tap('Save'); await p.waitForTimeout(400); await shot('42-row');
     await back(); await view('Calendar'); await db.locator('.day .ev', { hasText: 'Call Ana' }).waitFor(); await shot('43-calendar');
-    await db.locator('[data-d=addView]').click(); await sheet('Timeline'); await db.locator('.bar_', { hasText: 'Call Ana' }).first().waitFor(); await shot('44-timeline');
-    await db.locator('[data-d=addView]').click(); await sheet('List'); assert.equal(await db.locator('.lv li').count(), 3);
-    await db.locator('[data-d=addView]').click(); await sheet('Gallery'); assert.equal(await db.locator('.rcard').count(), 3); await shot('45-gallery');
+    await db.locator('[data-d=views]').click(); await p.locator('.sheet .pk', { hasText: 'Add view' }).click(); await p.waitForTimeout(400); await sheet('Timeline'); await db.locator('.bar_', { hasText: 'Call Ana' }).first().waitFor(); await shot('44-timeline');
+    await db.locator('[data-d=views]').click(); await p.locator('.sheet .pk', { hasText: 'Add view' }).click(); await p.waitForTimeout(400); await sheet('List'); assert.equal(await db.locator('.lv li').count(), 3);
+    await db.locator('[data-d=views]').click(); await p.locator('.sheet .pk', { hasText: 'Add view' }).click(); await p.waitForTimeout(400); await sheet('Gallery'); assert.equal(await db.locator('.rcard').count(), 3); await shot('45-gallery');
   });
   await step('database: templates, inline, relation and rollup, saved', async () => {
     await view('Table'); await db.locator('.rn', { hasText: 'Buy milk' }).click(); await p.locator('.props').waitFor(); await tap('More'); await sheet('Save as template'); await p.getByText('Template saved').waitFor(); await back();
@@ -395,11 +420,11 @@ await tap('Get started');
     await action('Lock page'); await p.locator('.note.locked').waitFor();
     assert.equal(await p.locator('.body').getAttribute('contenteditable'), 'false'); assert.ok(await p.locator('.title').evaluate(e => e.readOnly)); assert.ok(await p.locator('.bar').isHidden());
     await p.reload(); await p.locator('.note.locked.small').waitFor();
-    await tap('More'); await p.getByText(/^\d+ words$/).waitFor(); await shot('61-page-menu'); await sheet('Lock page'); await p.locator('.note:not(.locked) .body[contenteditable=true]').waitFor();
+    await tap('More'); assert.equal(await p.locator(".sheet .words").innerText(), await p.locator(".wc").innerText()); await shot('61-page-menu'); await sheet('Lock page'); await p.locator('.note:not(.locked) .body[contenteditable=true]').waitFor();
   });
   await step('settings', async () => {
     await home(); await settings(); await p.locator('.settings .me').click(); await p.getByLabel('Your name').fill('Sam'); await back(); await p.locator('.me b', { hasText: 'Sam' }).first().waitFor();
-    await topic('Start and workspace'); await p.getByLabel('Workspace name').fill('Home office'); await p.getByLabel('Workspace name').blur();
+    await topic('Start screen'); await p.getByLabel('Workspace name').fill('Home office'); await p.getByLabel('Workspace name').blur();
     const at = async (page, name) => { await topic(page); await p.locator('.part').getByRole('button', { name }).click(); await back(); };
     await p.locator('.part').getByRole('button', { name: /^Last page/ }).click(); await shot('62-start'); await back();
     await topic('Language and dates'); await p.getByLabel('Date format', { exact: true }).selectOption('ymd'); await shot('62-lang'); await back();
@@ -412,7 +437,7 @@ await tap('Get started');
     await p.locator('.phone .tree a', { hasText: 'Trip book' }).click(); await p.waitForTimeout(400);
     await p.goto(url); await p.locator('.title').waitFor(); assert.equal(await p.locator('.title').inputValue(), 'Trip book');
     await home(); await settings(); await p.locator('.me b', { hasText: 'Sam' }).waitFor();
-    await at('Start and workspace', /^Home/); await at('Appearance', 'Normal'); await topic('Language and dates'); await p.getByLabel('Date format', { exact: true }).selectOption('auto');
+    await at('Start screen', /^Home/); await at('Appearance', 'Normal'); await topic('Language and dates'); await p.getByLabel('Date format', { exact: true }).selectOption('auto');
   });
   await step('dark theme', async () => {
     await home(); await settings('Appearance'); await tap('Dark'); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('20-dark-settings');
@@ -421,6 +446,20 @@ await tap('Get started');
   await step('wide screen and Indonesian', async () => {
     await p.setViewportSize({ width: 1280, height: 800 }); await shot('18-wide');
     await tap('Close'); await p.goto(url + '#/settings'); await p.locator('.two .col').nth(1).waitFor(); await shot('18-settings'); await topic('Language and dates'); await shot('18-settings-2'); await tap('Indonesia'); await p.locator('.two h1', { hasText: 'Bahasa dan tanggal' }).waitFor(); await p.setViewportSize({ width: 390, height: 800 }); await shot('19-indonesian');
+  });
+  await step('settings: writing and export', async () => {
+    await p.setViewportSize({ width: 390, height: 800 }); await p.evaluate(async () => { const st = await import('./store.js'); st.prefs.lang = 'en'; await st.savePrefs(); }); await p.goto(url + '#/settings/write'); await p.reload(); await p.locator('.settings .len').waitFor();
+    await p.locator('.settings [data-k=kind], .settings [data-id=nonfiction]').first().click();
+    await p.getByRole('slider', { name: 'Length goal' }).fill('30000'); await p.getByRole('slider', { name: 'Line width' }).fill('0'); await p.getByRole('slider', { name: 'Line spacing' }).fill('2');
+    await p.locator('.settings .pk', { hasText: 'Serif' }).first().click(); await shot('63-writing');
+    await p.goto(url + '#/settings/out'); await p.reload(); await p.locator('input[data-k=author]').fill('Mia Writer'); await p.locator('.settings .pk', { hasText: 'Letter' }).click(); await p.waitForTimeout(400); await shot('64-export');
+    await p.reload(); await p.locator('input[data-k=author]').waitFor(); assert.equal(await p.locator('input[data-k=author]').inputValue(), 'Mia Writer');
+    assert.deepEqual(await p.evaluate(async () => { const { prefs } = await import('./store.js'); return [prefs.kind, prefs.goal, prefs.width, prefs.lead, prefs.font, prefs.paper, document.documentElement.dataset.width]; }), ['nonfiction', 30000, 's', 'l', 'serif', 'letter', 's']);
+    // a week without a backup: Home says so
+    await p.evaluate(async () => { const st = await import('./store.js'); st.prefs.since = '2000-01-01'; st.prefs.backedUp = ''; await st.savePrefs(); });
+    await p.goto(url); await p.reload(); await p.locator('.nudge').waitFor(); await shot('65-nudge'); await p.locator('.nudge').click(); await p.getByText('No backup yet').waitFor();
+    await p.evaluate(async () => { const st = await import('./store.js'); Object.assign(st.prefs, { font: '', width: 'm', lead: 'm' }); await st.savePrefs(); });
+    await p.goto(url); await p.reload();
   });
   assert.deepEqual(problems, []);
   console.log('all good');

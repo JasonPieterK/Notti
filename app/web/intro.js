@@ -1,7 +1,7 @@
 // The introduction: four short screens. Each answer changes the app. The plan is in docs/onboarding.md.
 import { t, lang, setLang } from './i18n.js';
 import * as st from './store.js';
-import { $, ic } from './ui.js';
+import { $, ic, pickSheet } from './ui.js';
 import { quiet, cascade } from './motion.js';
 import { mascot, wake } from './mascot.js';
 import { makeBook, kindRows, lengthPick, wireLength } from './book.js';
@@ -9,7 +9,7 @@ import { makeBook, kindRows, lengthPick, wireLength } from './book.js';
 const { esc, prefs } = st;
 const LAST = 3;
 let shown = -1; // the step on the screen before this one
-export const langHtml = a => [['en', 'English'], ['id', 'Indonesia']].map(([k, v]) => `<button ${a} data-id="${k}" lang="${k}" aria-pressed="${lang.now === k}">${v}</button>`).join('');
+const LANGS = { en: 'English', id: 'Indonesia' };
 export const swatches = a => `<div class="acc" role="group" aria-label="${t('accent')}">${st.ACCENTS.map(x => `<button ${a} data-id="${x}" data-accent="${x || 'ink'}" aria-pressed="${prefs.accent === x}" aria-label="${t('a.' + (x || 'ink'))}">${ic('check', 20)}</button>`).join('')}</div>`;
 
 /** tools: app, paint, depth, and done(first time). */
@@ -28,10 +28,10 @@ export function intro({ app, paint, depth, done }) {
   const head = (title, sub) => `<div class="oh"><h1>${esc(title).replace('\n', '<br>')}</h1>${sub ? `<p>${sub}</p>` : ''}</div>`;
   const foot = label => `<div class="ft"><button class="cta wide" data-i="next">${label}</button></div>`;
   const pages = [
-    () => `<div class="ow"><section><header class="lgx"><img class="logo" src="logo/logo-ink.svg" alt="Notti"><div class="lang">${langHtml('data-i="lang"')}</div></header><div class="ot1"><h1>${esc(t('w.title')).replace('\n', '<br>')}</h1><p>${t('w.sub')}</p></div></section><div class="yb">${mascot('normal', 132)}<button class="cta wide" data-i="next">${t('start')}</button></div></div>`,
+    () => `<div class="ow"><section><header class="lgx"><img class="logo" src="logo/logo-ink.svg" alt="Notti"><button class="lang" data-i="lang">${ic('globe', 20)}<span>${LANGS[lang.now]}</span>${ic('caret-down', 15)}</button></header><div class="ot1"><h1>${esc(t('w.title')).replace('\n', '<br>')}</h1><p>${t('w.sub')}</p></div></section><div class="yb">${mascot('normal', 132)}<button class="cta wide" data-i="next">${t('start')}</button></div></div>`,
     () => `<div class="scroll">${head(t('n.title'), t('n.sub'))}<input class="field nm" maxlength="40" value="${esc(o.name)}" placeholder="${t('n.ph')}" aria-label="${t('n.ph')}" autocomplete="given-name" enterkeyhint="next"></div>${foot(t('next'))}`,
-    () => `<div class="scroll">${head(t('w.book'), t('w.bookSub'))}<input class="field bt" maxlength="120" value="${esc(o.title || '')}" placeholder="${t('bk.name')}" aria-label="${t('bk.name')}" enterkeyhint="next">${kindRows('data-i="kind"', o.kind || 'fiction')}</div>${foot(t('next'))}`,
-    () => `<div class="scroll">${head(t('w.len'), t('w.lenSub'))}${lengthPick('data-i="goal"', o.goal ?? 60000)}</div>${foot(t('bk.make'))}`,
+    () => `<div class="scroll">${head(t('w.book'), t('w.bookSub'))}<input class="field bt" maxlength="120" value="${esc(o.title || '')}" placeholder="${t('bk.name')}" aria-label="${t('bk.name')}" enterkeyhint="next">${kindRows('data-i="kind"', o.kind || prefs.kind)}</div>${foot(t('next'))}`,
+    () => `<div class="scroll">${head(t('w.len'), t('w.lenSub'))}${lengthPick('data-i="goal"', o.goal ?? prefs.goal)}</div>${foot(t('bk.make'))}`,
   ];
   const n = o.step = Math.min(o.step, LAST), bar = `<header class="ot"><button data-i="back" aria-label="${t('back')}">${ic('caret-left', 22)}</button><div class="pr" role="img" aria-label="${t('step', { n, m: LAST })}"><i style="transform:scaleX(${n / LAST})"></i></div><button data-i="skip">${t('skip')}</button></header>`;
   app.innerHTML = `<div class="intro s${n}">${n ? bar : ''}${pages[n]()}</div>`;
@@ -49,7 +49,7 @@ export function intro({ app, paint, depth, done }) {
 
   /** Makes the book, if one was described. */
   async function finish(made) {
-    if (made) await makeBook({ title: o.title || '', type: o.kind || 'fiction', goal: o.goal ?? 60000 });
+    if (made) await makeBook({ title: o.title || '', type: o.kind || prefs.kind, goal: o.goal ?? prefs.goal });
     prefs.name = o.name;
     prefs.intro = prefs.tip = true;
     prefs.ob = null;
@@ -59,7 +59,7 @@ export function intro({ app, paint, depth, done }) {
   }
   box.onclick = e => {
     const b = e.target.closest('[data-i]'), a = b?.dataset.i, id = b?.dataset.id;
-    if (a === 'lang') { setLang(prefs.lang = id); again(); keep(); }
+    if (a === 'lang') pickSheet(t('language'), Object.entries(LANGS).map(([k, v]) => [k, 'globe', v]), lang.now, k => { setLang(prefs.lang = k); again(); keep(); });
     if (a === 'back') to(n - 1);
     if (a === 'next') { if (n === LAST) { b.disabled = true; finish(true); } else to(n + 1); }
     if (a === 'skip') { b.disabled = true; finish(false); }

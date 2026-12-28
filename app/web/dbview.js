@@ -2,7 +2,7 @@
 import { cut, follow } from './long.js';
 import { t, lang } from './i18n.js';
 import * as st from './store.js';
-import { $, ic, layer, shut, toast, row as line, confirmSheet, pickFile, download, openLink } from './ui.js';
+import { $, ic, layer, shut, toast, row as line, choice, pickSheet, confirmSheet, pickFile, download, openLink } from './ui.js';
 import { morph, parts } from './morph.js';
 import { fadeIn, marks, glide } from './motion.js';
 import * as D from './db.js';
@@ -363,11 +363,12 @@ export function databaseView(box, pageId, { go, inline = false, prefs }) {
     const btn = (d, icon, label, extra = '') => `<button data-d="${d}" aria-label="${esc(label)}" ${extra}>${ic(icon, 20)}</button>`;
     const scroll = [...box.querySelectorAll('.tw,.bv,.tl_')].map(x => x.scrollLeft);
     const html = parts(`${inline ? `<button class="dbname" data-d="open">${page.icon ? `<i>${esc(page.icon)}</i>` : ic('table', 20)}<span>${esc(titleOf(page))}</span></button>` : ''}
-<div class="vtabs" role="tablist">${page.db.views.map(x => `<button role="tab" aria-selected="${x.id === v.id}" data-d="view" data-id="${x.id}">${ic(VIEW_ICON[x.type], 16)}<span>${esc(x.name)}</span></button>`).join('')}${btn('addView', 'plus', t('addView'))}</div>
+<div class="ch vpick">${choice('data-d="views"', VIEW_ICON[v.type], t('bk.view'), { now: v.name, mark: 'go' })}</div>
 <div class="vbar">${btn('filter', 'funnel-simple', t('filter'), `aria-pressed="${!!v.filters.length}"`)}${btn('sort', 'arrows-down-up', t('sort'), `aria-pressed="${!!v.sort.length}"`)}${btn('find', 'magnifying-glass', t('search'), `aria-pressed="${searching}"`)}${btn('menu', 'dots-three', t('viewOptions'))}<span></span><button class="nw" data-d="new">${t('newRow')}</button>${btn('tpl', 'caret-down', t('templates'))}</div>
 ${searching ? `<input class="field vq" type="search" value="${esc(search)}" placeholder="${t('search')}" aria-label="${t('search')}">` : ''}<div class="vbody" data-own></div>`);
     // The tabs and the buttons stay; only the rows are built again.
-    const was = $('[role=tab][aria-selected=true]', box)?.dataset.id;
+    const was = box.dataset.view;
+    box.dataset.view = v.id;
     morph(box, html);
     body(page, v, ctx, rows, props);
     if (was && was !== v.id) fadeIn($('.vbody', box));
@@ -433,8 +434,7 @@ ${searching ? `<input class="field vq" type="search" value="${esc(search)}" plac
     const v = viewOf(page), d = b.dataset.d, r = b.dataset.r && live(b.dataset.r), p = b.dataset.p && D.propOf(page.db, b.dataset.p);
     const add = (extra, template) => open(newRow(page, { vals: fitting(page, extra), template }).id);
     if (d === 'open') open(pageId);
-    if (d === 'view') { page.db.view = b.dataset.id; save(page); put(); }
-    if (d === 'addView') addView(page, draw);
+    if (d === 'views') pickSheet(t('bk.view'), [...page.db.views.map(x => [x.id, VIEW_ICON[x.type], x.name]), ['+', 'plus', t('addView')]], v.id, id => { if (id === '+') return addView(page, draw); page.db.view = id; save(page); put(); });
     if (d === 'filter') filterSheet(page, draw);
     if (d === 'sort') sortSheet(page, draw);
     if (d === 'find') { searching = !searching; if (!searching) search = ''; draw(); $('.vq', box)?.focus(); }

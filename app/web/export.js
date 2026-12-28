@@ -3,6 +3,7 @@ import { t, count } from './i18n.js';
 import * as st from './store.js';
 import { $, toast, pickFile, download } from './ui.js';
 import * as D from './db.js';
+import { docx } from './docx.js';
 import { toMarkdown, dbToCsv, importFiles, zip, unzip } from './transfer.js';
 
 const { esc, live, titleOf } = st;
@@ -27,12 +28,14 @@ const markdown = (n, assets, up = '') => toMarkdown(n, { get: live, titleOf, ass
 const save = (parts, name, type) => download(new Blob(parts, { type }), name);
 
 export async function exportMarkdown(n) {
+  if (n.whole) n = { ...n, blocks: n.blocks.slice(1) }; // the title is written from the page's name
   const assets = new Map();
   await collect(filesIn(n), new Set(), assets);
   const name = fileName(titleOf(n));
   if (!assets.size) return save([markdown(n, assets)], `${name}.md`, 'text/markdown');
   await save(zip([{ name: `${name}.md`, bytes: markdown(n, assets) }, ...[...assets.values()].map(a => ({ name: `files/${a.name}`, bytes: a.bytes }))]), `${name}.zip`, 'application/zip');
 }
+export const exportDocx = n => save(docx(n.blocks, st.prefs.paper), `${fileName(titleOf(n))}.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 export const exportCsv = n => save(['\ufeff', dbToCsv(n, st.childrenOf(n.id), ctxOf(n))], `${fileName(titleOf(n))}.csv`, 'text/csv');
 
 /** Every page as Markdown, every database as CSV, in folders like the page tree. */
@@ -65,14 +68,16 @@ export async function bodyHtml(n) {
   const assets = new Map();
   await collect(filesIn(n), new Set(), assets);
   const url = async id => (assets.has(id) ? dataUrl(assets.get(id).blob) : '');
-  const out = [`<h1>${n.icon ? esc(n.icon) + ' ' : ''}${esc(titleOf(n))}</h1>`];
+  const out = n.whole ? [] : [`<h1>${n.icon ? esc(n.icon) + ' ' : ''}${esc(titleOf(n))}</h1>`];
   if (n.db) out.push(dbHtml(n));
   let num = 0;
   for (const b of n.db ? [] : n.blocks) {
     num = b.t === 'ol' ? num + 1 : 0;
-    const at = b.i ? ` style="margin-left:${b.i * 24}px"` : '', tag = (name, inner) => `<${name}${at}>${inner}</${name}>`;
+    const look = [b.i && `margin-left:${b.i * 24}px`, b.br && 'break-before:page'].filter(Boolean).join(';'), at = look ? ` style="${look}"` : '', tag = (name, inner) => `<${name}${at}>${inner}</${name}>`;
     const head = { h: 'h2', th: 'h2', h2: 'h3', th2: 'h3', h3: 'h4', th3: 'h4' }[b.t];
-    if (head) out.push(tag(head, b.h));
+    if (b.t === 'title') out.push(tag('h1', b.h));
+    else if (b.t === 'author') out.push(tag('p', b.h));
+    else if (head) out.push(tag(head, b.h));
     else if (b.t === 'quote') out.push(tag('blockquote', b.h));
     else if (b.t === 'code' || b.t === 'eq') out.push(tag('pre', esc(b.s)));
     else if (b.t === 'table') out.push(tableHtml(b.r));
@@ -94,7 +99,7 @@ export async function exportHtml(n) {
 export async function exportPdf(n) {
   let box = $('#print');
   if (!box) document.body.append(box = Object.assign(document.createElement('div'), { id: 'print' }));
-  box.innerHTML = await bodyHtml(n);
+  box.innerHTML = `<style>@page{size:${st.prefs.paper === 'letter' ? 'letter' : 'A4'}}</style>${await bodyHtml(n)}`;
   await Promise.all([...box.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
   if (window.Android) Android.print(titleOf(n)); else window.print();
 }

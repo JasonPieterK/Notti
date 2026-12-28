@@ -53,11 +53,11 @@ const PARTS = {
   },
   2: async () => {
     await open('n/db'); await measure('Database: scroll', () => swipe(0, -400)); await measure('Database: scroll sideways', () => swipe(-250, 0, [320, 500]));
-    for (const v of ['Board', 'Calendar', 'Table']) await measure('Database: ' + v, () => text('[role=tab]', v));
+    for (const v of ['Board', 'Calendar', 'Table']) await measure('Database: ' + v, async () => { await click('[data-d=views]'); await p.waitForTimeout(350); await text('.sheet .pk', v); }, 1200);
     // Long lists build their rows on the way down: every row must be there at the end, in each view.
     await slower(1);
     for (const v of ['Table', 'Board']) {
-      await text('[role=tab]', v);
+      await click('[data-d=views]'); await p.waitForTimeout(350); await text('.sheet .pk', v); await p.waitForTimeout(350);
       for (let i = 0; i < 4; i++) { await p.waitForTimeout(350); await p.evaluate(() => { document.querySelector('.scroll').scrollTop = 1e6; }); }
       await p.waitForTimeout(200);
       assert.deepEqual(await p.evaluate(() => [document.querySelectorAll('.vbody [data-d=row]').length, document.querySelectorAll('.rest').length]), [200, 0], v + ' shows all rows at its end');
