@@ -72,6 +72,12 @@ export function closedByBack() {
 }
 
 export const row = (act, icon, label, extra = '') => `<button class="row" data-l="${act}" ${extra}>${ic(icon, 22)}<span>${esc(label)}</span></button>`;
+// ---- Choices are rows with an icon: `mark` is 'check' for one of a list, 'sw' for on or off, 'go' to open a list.
+export const choice = (attrs, icon, label, { on, sub = '', now = '', mark = 'check' } = {}) => `<button class="pk" ${attrs}${on === undefined ? '' : ` aria-pressed="${!!on}"`}>${ic(icon, 22)}<span><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${now ? `<em>${esc(now)}</em>` : ''}${mark === 'go' ? ic('caret-right', 15) : `<i class="${mark === 'sw' ? 'psw' : 'pmk'}">${mark === 'sw' ? '' : ic('check', 15)}</i>`}</button>`;
+/** A list to pick one from. `items` = [id, icon, label]. */
+export function pickSheet(title, items, now, run) {
+  layer(`<h1>${esc(title)}</h1><div class="ch">${items.map(([id, icon, label]) => choice(`data-l="one" data-id="${esc(id)}"`, icon, label, { on: id === now })).join('')}</div>`, { act: { one: b => shut(() => run(b.dataset.id)) } });
+}
 export function confirmSheet(q, w, yes, run) {
   layer(`<h1>${esc(q)}</h1><p>${esc(w)}</p><button class="cta wide danger" data-l="yes">${esc(yes)}</button><button class="lnk" data-l="close">${t('cancel')}</button>`, { act: { yes: () => shut(run) } });
 }

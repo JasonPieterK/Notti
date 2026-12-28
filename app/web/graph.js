@@ -2,7 +2,7 @@
 // A list with the same pages, not visible, serves keyboards and screen readers.
 import { t, count } from './i18n.js';
 import { esc, titleOf, alive, live, parentOf, isBlank, prefs, savePrefs } from './store.js';
-import { $, ic, layer } from './ui.js';
+import { $, ic, layer, choice } from './ui.js';
 import { quiet } from './motion.js';
 
 /** The pages and the lines between them. `around` keeps only that page and its neighbours. */
@@ -64,13 +64,12 @@ let weak = true, tested = false, quick = 0;
 let view = null, cover = 0, stir = 0; // the open graph, the height the options sheet covers, how much to move after a change
 let kept = null; // the last graph keeps its places, so Back from a page finds it as it was
 export const freshGraph = () => { kept = null; }; // opened from a menu, not with Back
-const chip = (g, label, on) => `<button data-g="${g}" aria-pressed="${on}">${t(label)}</button>`;
 
 /** Fills `box`. Returns the function that stops it. */
 export function openGraph(box, { id, all, head, show, go, again }) {
   const { pages, lines } = graphOf(all ? '' : id, opt('rows'), opt('alone')), key = all ? '' : id;
   const hasRows = alive().some(n => parentOf(n)?.db);
-  box.innerHTML = `${head}<button data-g="opts" aria-label="${t('graph.opts')}">${ic('sliders-horizontal', 23)}</button></header>${id ? `<div class="chips gchips">${chip('one', 'graph.one', !all) + chip('all', 'graph.all', all)}</div>` : ''}
+  box.innerHTML = `${head}<button data-g="opts" aria-label="${t('graph.opts')}">${ic('sliders-horizontal', 23)}</button></header>${id ? `<div class="ch gchips">${choice(`data-g="${all ? 'one' : 'all'}"`, 'share-network', t('graph.all'), { on: all, mark: 'sw' })}</div>` : ''}
 <div class="gbox"><canvas role="img" aria-label="${count('graph.n', pages.length)}, ${count('graph.l', lines.length)}"></canvas><ul class="glist"></ul>
 <div class="gfoot"><div class="gkey"></div><button class="gfit" data-g="fit" aria-label="${t('graph.fit')}">${ic('corners-out', 22)}</button><div class="gcard"></div></div></div>`;
   const cv = $('canvas', box), c = cv.getContext('2d'), area = $('.gbox', box), card = $('.gcard', box);
@@ -477,22 +476,33 @@ const short = s => { const x = [...s]; return x.length > 20 ? x.slice(0, 19).joi
 
 // ---- The options sheet. It leaves the graph in view, so each change shows at once.
 function options(hasRows) {
-  const SHOW = [['icons', 'graph.icons'], ['names', 'graph.names'], ['circles', 'graph.circles'], ['links', 'graph.links'], ['inside', 'graph.inside'], ['alone', 'graph.alone'], ...(hasRows ? [['rows', 'graph.rows']] : [])];
+  const SHOW = [['icons', 'graph.icons', 'smiley'], ['names', 'graph.names', 'text-t'], ['circles', 'graph.circles', 'circle-half'], ['links', 'graph.links', 'link'], ['inside', 'graph.inside', 'folder'], ['alone', 'graph.alone', 'file'], ...(hasRows ? [['rows', 'graph.rows', 'table']] : [])];
   const sizes = [['s', 'size.s'], ['m', 'size.m'], ['l', 'size.l']];
   const PICK = [['dot', 'graph.dot', sizes], ['name', 'graph.name', sizes], ['space', 'graph.space', [['s', 'graph.tight'], ['m', 'size.m'], ['l', 'graph.loose']]], ['colour', 'graph.colour', [['grey', 'graph.grey'], ['groups', 'graph.groups']]]];
   const heavy = k => k === 'alone' || k === 'rows' || k === 'space'; // other pages or other places
   let box;
-  const marks = () => box.querySelectorAll('[data-k]').forEach(b => b.setAttribute('aria-pressed', b.dataset.id ? opt(b.dataset.k) === b.dataset.id : opt(b.dataset.k)));
+  const set = (k, v) => { if (opt(k) === v) return; prefs.graph = { ...prefs.graph, [k]: v }; redraw(heavy(k)); };
+  const marks = () => {
+    box.querySelectorAll('[data-k]').forEach(b => b.setAttribute('aria-pressed', b.dataset.id ? opt(b.dataset.k) === b.dataset.id : opt(b.dataset.k)));
+    box.querySelectorAll('[data-r]').forEach(r => {
+      const list = PICK.find(p => p[0] === r.dataset.r)[2];
+      r.value = list.findIndex(([v]) => v === opt(r.dataset.r));
+      const word = t(list[+r.value][1]);
+      r.setAttribute('aria-valuetext', word); r.nextElementSibling.textContent = word;
+    });
+  };
   const redraw = big => { savePrefs(); marks(); if (big) { stir = .7; view?.again(); } else view?.restyle(); };
   const room = () => { cover = view && box?.isConnected ? Math.max(0, view.area.getBoundingClientRect().bottom - box.offsetTop) : 0; if (innerWidth >= 900) cover = 0; else view?.makeRoom(true); };
-  layer(`<div class="gopts"><h1>${t('graph.opts')}</h1><div class="gshow"><h2>${t('graph.show')}</h2><button data-l="reset">${t('graph.reset')}</button></div><div class="chips">${SHOW.map(([k, label]) => `<button data-l="flip" data-k="${k}">${t(label)}</button>`).join('')}</div>
-${PICK.map(([k, label, list]) => `<div class="gline"><b>${t(label)}</b><div class="seg" role="group" aria-label="${t(label)}">${list.map(([v, x]) => `<button data-l="pick" data-k="${k}" data-id="${v}">${t(x)}</button>`).join('')}</div></div>`).join('')}</div>`, {
+  layer(`<div class="gopts"><h1>${t('graph.opts')}</h1><div class="gshow"><h2>${t('graph.show')}</h2><button data-l="reset">${t('graph.reset')}</button></div><div class="ch two">${SHOW.map(([k, label, icon]) => choice(`data-l="flip" data-k="${k}"`, icon, t(label), { on: opt(k), mark: 'sw' })).join('')}</div>
+${PICK.map(([k, label, list]) => k === 'colour'
+    ? `<h2>${t(label)}</h2><div class="ch two" role="group" aria-label="${t(label)}">${list.map(([v, x]) => choice(`data-l="pick" data-k="${k}" data-id="${v}"`, v === 'grey' ? 'circle-half' : 'palette', t(x), { on: opt(k) === v })).join('')}</div>`
+    : `<div class="gline"><b>${t(label)}</b><input type="range" min="0" max="2" step="1" data-r="${k}" aria-label="${t(label)}"><output></output></div>`).join('')}</div>`, {
     act: {
       flip: b => { const { k } = b.dataset; prefs.graph = { ...prefs.graph, [k]: !opt(k) }; redraw(heavy(k)); },
-      pick: b => { const { k, id } = b.dataset; if (opt(k) === id) return; prefs.graph = { ...prefs.graph, [k]: id }; redraw(heavy(k)); },
+      pick: b => set(b.dataset.k, b.dataset.id),
       reset: () => { prefs.graph = {}; redraw(true); },
     },
-    ready: x => { box = x; x.classList.add('gsheet'); x.previousElementSibling.classList.add('clear'); marks(); if (weak && !quiet()) setTimeout(room, 260); else room(); }, // a slow phone moves the sheet first, then the graph
+    ready: x => { box = x; x.oninput = e => { const k = e.target.dataset.r; if (k) set(k, PICK.find(p => p[0] === k)[2][e.target.value][0]); }; x.classList.add('gsheet'); x.previousElementSibling.classList.add('clear'); marks(); if (weak && !quiet()) setTimeout(room, 260); else room(); }, // a slow phone moves the sheet first, then the graph
     closed: () => { cover = 0; if (innerWidth < 900) view?.makeRoom(false); },
   });
 }

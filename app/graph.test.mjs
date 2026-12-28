@@ -81,7 +81,7 @@ try {
       await flip(name); await p.waitForTimeout(700); assert.notEqual(await picture(), was, name); assert.equal(await chipOn(name).getAttribute('aria-pressed'), 'false');
       await flip(name); await p.waitForTimeout(700); assert.equal(await picture(), was, name + ' comes back');
     }
-    for (const [group, name] of [['Dot size', 'Large'], ['Name size', 'Large'], ['Colour', 'By group'], ['Space', 'Wide']]) { const was = await picture(); await p.getByRole('group', { name: group }).getByRole('button', { name }).click(); await p.waitForTimeout(150); assert.notEqual(await picture(), was, group); }
+    for (const [group, name] of [['Dot size', 'Large'], ['Name size', 'Large'], ['Colour', 'By group'], ['Space', 'Wide']]) { const was = await picture(); if (name === 'By group') await p.getByRole('group', { name: group }).getByRole('button', { name }).click(); else await p.getByRole('slider', { name: group }).fill('2'); await p.waitForTimeout(150); assert.notEqual(await picture(), was, group); }
     await flip('Database rows'); assert.equal(await label(), '20 pages, 29 connections'); await flip('Pages with no links'); assert.equal(await label(), '19 pages, 29 connections'); await calm(); await shot('o2-changed');
     await p.goBack(); await p.waitForTimeout(400); await p.reload(); await p.locator('#app .gbox').waitFor(); assert.equal(await label(), '19 pages, 29 connections'); await calm(); await shot('o3-kept');
     await tap('Graph options'); await flip('Reset'); assert.equal(await label(), '17 pages, 23 connections'); assert.equal(await chipOn('Database rows').getAttribute('aria-pressed'), 'false');
@@ -91,7 +91,7 @@ try {
   await step('around one page, from its menu', async () => {
     await p.goto(url + '#/n/trip'); await p.locator('#app .title').waitFor(); await tap('More'); await p.locator('.sheet').getByText('Show in graph').click(); await p.locator('#app .gbox').waitFor();
     assert.equal(await label(), '5 pages, 4 connections'); await calm(); await shot('g5-one');
-    await tap('All pages'); assert.equal(await label(), '17 pages, 23 connections'); await calm(); await shot('g6-one-all');
+    await p.locator('.gchips .pk').click(); assert.equal(await label(), '17 pages, 23 connections'); await calm(); await shot('g6-one-all');
     await p.goBack(); await p.locator('#app .title').waitFor(); assert.equal(await p.locator('#app .title').inputValue(), 'Kyoto in April');
   });
   await step('keyboard and screen reader list', async () => {

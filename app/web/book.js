@@ -1,10 +1,10 @@
 // Books. A book is a page with `book`; its chapters are the pages inside it with `ch`: status, summary and place.
 import { t, lang } from './i18n.js';
 import * as st from './store.js';
-import { $, ic, layer, shut } from './ui.js';
+import { $, ic, layer, shut, choice, pickSheet } from './ui.js';
 
 const { esc, titleOf, live, prefs } = st;
-export const KINDS = ['fiction', 'nonfiction'], GOALS = [0, 30000, 60000, 90000];
+export const KINDS = ['fiction', 'nonfiction'], ICONS = { fiction: 'quotes', nonfiction: 'lightbulb', idea: 'lightbulb', draft: 'pencil-simple-line', revise: 'arrow-counter-clockwise', done: 'check-square' };
 const STATUS = ['idea', 'draft', 'revise', 'done'];
 const number = n => n.toLocaleString(lang.now);
 export const books = () => st.alive().filter(n => n.book).sort((a, b) => a.created - b.created);
@@ -34,16 +34,27 @@ export async function makeBook({ title, type, goal }) {
   return book;
 }
 
+/** Fiction or not: two rows. */
+export const kindRows = (a, on) => `<div class="ch">${KINDS.map(k => choice(`${a} data-id="${k}"`, ICONS[k], t('bk.' + k), { on: k === on, sub: t(`bk.${k}.d`) })).join('')}</div>`;
+/** The length goal: a slider, and a switch for no goal. */
+export const lengthPick = (a, goal) => `<div class="len">${ic('file-text', 40)}<output>${goalName(goal)}</output><input type="range" min="10000" max="150000" step="10000" value="${goal || 60000}" aria-label="${t('bk.length')}"><div class="ends" aria-hidden="true"><span>${number(10000)}</span><span>${number(150000)}</span></div></div><div class="ch">${choice(a, 'minus', t('bk.noGoal'), { on: !goal, mark: 'sw' })}</div>`;
+/** Keeps the slider, the words and the switch in step. Returns what to do when the switch is tapped. */
+export function wireLength(root, set) {
+  const range = root.querySelector('.len input'), out = root.querySelector('.len output'), off = root.querySelector('.len+.ch .pk');
+  const show = v => { out.textContent = goalName(v); off.setAttribute('aria-pressed', !v); set(v); };
+  range.oninput = () => show(+range.value);
+  return () => show(off.getAttribute('aria-pressed') === 'true' ? +range.value : 0);
+}
 /** The questions for a new book: name, kind and length. */
 export function newBook(done) {
-  let type = 'fiction', goal = 60000;
-  const chips = (a, list, on, label) => `<div class="chips pick">${list.map(v => `<button data-l="${a}" data-id="${v}" aria-pressed="${v === on}">${label(v)}</button>`).join('')}</div>`;
-  const press = b => b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
-  layer(`<h1>${t('bk.new')}</h1><input class="field" maxlength="120" placeholder="${t('bk.name')}" aria-label="${t('bk.name')}" enterkeyhint="done"><h2>${t('bk.kind')}</h2>${chips('type', KINDS, type, v => t('bk.' + v))}<h2>${t('bk.length')}</h2>${chips('goal', GOALS, goal, goalName)}<button class="cta wide" data-l="make">${t('bk.make')}</button>`, {
+  let type = 'fiction', goal = 60000, none;
+  layer(`<h1>${t('bk.new')}</h1><input class="field" maxlength="120" placeholder="${t('bk.name')}" aria-label="${t('bk.name')}" enterkeyhint="done"><h2>${t('bk.kind')}</h2>${kindRows('data-l="type"', type)}<h2>${t('bk.length')}</h2>${lengthPick('data-l="goal"', goal)}<button class="cta wide" data-l="make">${t('bk.make')}</button>`, {
     act: {
-      type: b => { type = b.dataset.id; press(b); }, goal: b => { goal = +b.dataset.id; press(b); },
+      type: b => { type = b.dataset.id; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); },
+      goal: () => none(),
       make: b => { b.disabled = true; const title = $('#layer .field').value; shut(async () => done(await makeBook({ title, type, goal }))); },
     },
+    ready: box => { none = wireLength(box, v => { goal = v; }); },
   });
 }
 export const goalName = v => v ? t('bk.words', { n: number(v) }) : t('bk.noGoal');
@@ -63,7 +74,7 @@ export function shelf() {
 }
 
 const word = s => t(s === 'idea' ? 'bk.s.idea' : 'bk.' + s);
-const tag = s => `<span class="tag st-${s}">${word(s)}</span>`;
+const tag = s => `<span class="chst">${ic(ICONS[s], 16)}${word(s)}</span>`;
 
 /** The chapter list on a book's page: open, add, and drag into another order. */
 export function chapterList(box, b, go) {
@@ -117,15 +128,15 @@ export function chapterList(box, b, go) {
 
 /** Status and summary at the top of a chapter's page. */
 export function chapterHead(box, n, locked) {
-  box.innerHTML = `<div class="chips pick" role="group" aria-label="${t('bk.status')}">${STATUS.map(s => `<button data-s="${s}" aria-pressed="${n.ch.s === s}">${word(s)}</button>`).join('')}</div><textarea class="field sum" rows="2" maxlength="300" placeholder="${t('bk.summary')}" aria-label="${t('bk.summary')}">${esc(n.ch.sum)}</textarea>`;
+  const draw = () => {
+    box.innerHTML = `<div class="ch">${choice('data-status', ICONS[n.ch.s], t('bk.status'), { now: word(n.ch.s), mark: 'go' })}</div><textarea class="field sum" rows="2" maxlength="300" placeholder="${t('bk.summary')}" aria-label="${t('bk.summary')}">${esc(n.ch.sum)}</textarea>`;
+  };
+  draw();
   box.inert = !!locked;
   let wait = 0;
   box.onclick = e => {
-    const b = e.target.closest('[data-s]');
-    if (!b) return;
-    n.ch.s = b.dataset.s;
-    box.querySelectorAll('[data-s]').forEach(x => x.setAttribute('aria-pressed', x === b));
-    save(n);
+    if (!e.target.closest('[data-status]')) return;
+    pickSheet(t('bk.status'), STATUS.map(s => [s, ICONS[s], word(s)]), n.ch.s, s => { n.ch.s = s; save(n); draw(); });
   };
   box.oninput = e => { n.ch.sum = e.target.value; n.updated = Date.now(); clearTimeout(wait); wait = setTimeout(() => save(n), 300); };
   box.onfocusout = () => { clearTimeout(wait); st.saveNote(n).catch(() => {}); };
