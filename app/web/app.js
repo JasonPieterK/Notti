@@ -9,12 +9,12 @@ import { AFTER, quiet, leaving, arrive, marks, glide, cascade } from './motion.j
 import { cut, follow } from './long.js';
 import { morph, parts } from './morph.js';
 import { mascot, wake, hop } from './mascot.js';
-import { shelf, newBook, chapterList, chapterHead } from './book.js';
+import { shelf, newBook, chapterList, chapterHead, bookDoc, bookOf, isScene, startDay } from './book.js';
 import { intro, swatches, greeting } from './intro.js';
 import * as sync from './sync.js';
 import { openGraph, freshGraph } from './graph.js';
 import { accountHtml, accountClick } from './account.js';
-import { exportMarkdown, exportCsv, exportHtml, exportPdf, exportAll, importPick } from './export.js';
+import { exportMarkdown, exportCsv, exportHtml, exportPdf, exportAll, importPick, exportDocx } from './export.js';
 
 const { esc, notes, prefs, titleOf } = st;
 const app = $('#screen'), homeMain = $('#home'); // on phones Home stays in place under the other screens, so Back is instant
@@ -134,6 +134,22 @@ function create(x = {}) {
   if (x.day) ed.focus(); else $('.title').focus();
 }
 
+/** In a novel, "@name" can also make a new person or place. */
+function mentions(n, name) {
+  const book = bookOf(n);
+  if (!book || book.book.type !== 'fiction' || name.length < 2 || st.alive().some(x => titleOf(x).toLowerCase() === name.toLowerCase())) return [];
+  return [['people', 'bk.newPerson', 'smiley', '🧑'], ['places', 'bk.newPlace', 'globe', '🗺️']].map(([k, label, i, icon]) => ({
+    i, a: t(label, { n: name }),
+    make: () => {
+      const home = st.live(book.book[k]) || book, x = st.newNote({ parent: home.id, title: name, icon });
+      st.notes.set(x.id, x);
+      st.saveNote(x).catch(() => {});
+      st.addLink(home, x.id).catch(() => {});
+      return x;
+    },
+  }));
+}
+
 // ---- Parts of Home. Wide screens show them beside every page.
 const pageIcon = n => n.icon ? `<i class="emo">${esc(n.icon)}</i>` : ic(n.db ? 'table' : st.isBlank(n) ? 'file' : 'file-text', 21);
 const listed = () => st.alive().filter(n => !st.isBlank(n) || n.starter || st.parentOf(n));
@@ -198,7 +214,7 @@ const crumbs = n => { const out = []; for (let p = st.parentOf(n); p; p = st.par
 function noteScreen(n) {
   const isDb = !!n.db, isRow = !!st.live(n.parent)?.db;
   app.innerHTML = shell(`<div class="note ${isDb ? 'isdb' : ''} ${n.locked ? 'locked' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>${st.parentOf(n) ? `<nav class="path" aria-label="${t('path')}"><a href="#/">${t('home')}</a>${crumbs(n).map(x => `<a href="#/n/${x.id}">${x.icon ? esc(x.icon) + ' ' : ''}${esc(titleOf(x))}</a>`).join('')}</nav>` : ''}
-<div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div>${n.book ? '<div class="bkbox"></div>' : ''}${n.ch ? '<div class="chbox"></div>' : ''}${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div><div class="use"></div></article></div>
+<div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div>${n.book ? '<div class="bkbox"></div>' : ''}${n.ch && !n.ch.part ? '<div class="chbox"></div>' : ''}${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div>${n.ch && !n.ch.part && !isScene(n) ? '<div class="bkbox scenes"></div>' : ''}<div class="inch"></div><div class="use"></div></article></div>
 <div class="bar" role="toolbar" aria-label="${t('add')}"></div></div>`);
   if (prefs.last !== n.id) { prefs.last = n.id; st.savePrefs(); }
   $('.path')?.scrollTo(1e4, 0);
@@ -208,6 +224,8 @@ function noteScreen(n) {
   const touch = () => { n.updated = Date.now(); n.starter = false; dirty = true; clearTimeout(timer); timer = setTimeout(save, 300); extra(); };
   function extra() {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
+    const top = parent && st.parentOf(parent), who = top?.book && [top.book.people, top.book.places].includes(parent.id) ? links.filter(x => x.ch) : [];
+    $('.inch').innerHTML = who.length ? `<h2>${t('bk.in')}</h2>${who.map(x => `<a class="row" href="#/n/${x.id}">${ic('file-text', 20)}<span>${esc(titleOf(x))}</span></a>`).join('')}` : '';
     $('.crumb').innerHTML = `<b>${esc(titleOf(n))}</b><small>${parent ? esc(titleOf(parent)) : ic('lock-simple', 13) + t('private')}</small>`;
     $('.meta').innerHTML = tags.map(x => `<a href="#/search/${encodeURIComponent(x)}">#${esc(x)}</a>`).join('') + (links.length && !n.nolinks ? `<button data-n="links">${ic('link', 17)}${count('linked', links.length)}</button>` : '');
     $('.use').innerHTML = isDb || isRow || n.book || n.ch || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="tcs">${suggested().map(x => built(x, `data-n="use" data-id="${x.id}"`)).join('')}</div><div class="ch">${choice('data-n="db"', 'table', t('db'), { mark: 'go' })}${choice('data-n="templates"', 'squares-four', t('moreTemplates'), { mark: 'go' })}</div>`;
@@ -229,12 +247,14 @@ function noteScreen(n) {
   const change = x => { Object.assign(n, x); look(); touch(); };
   const database = (box, id, inline = true) => databaseView(box, id, { go, inline, prefs });
   // A database page shows its views instead of a writing area.
-  ed = isDb ? { flush() {}, focus() {}, load() {} } : editor($('.body'), $('.bar'), n, { changed: b => { n.blocks = b; touch(); }, go, pickEmoji: (now, set) => pickIcon({ icon: now }, x => set(x.icon)), database, locked: n.locked });
+  ed = isDb ? { flush() {}, focus() {}, load() {} } : editor($('.body'), $('.bar'), n, { changed: b => { n.blocks = b; touch(); }, mention: q => mentions(n, q), go, pickEmoji: (now, set) => pickIcon({ icon: now }, x => set(x.icon)), database, locked: n.locked });
   if (n.locked) { title.readOnly = true; $('.pgi').disabled = true; if (isRow) $('.props').inert = true; }
   if (isDb) database($('.dbpage'), n.id, false);
   if (isRow) rowProps($('.props'), n.id);
-  if (n.book) chapterList($('.bkbox'), n, go);
-  if (n.ch) chapterHead($('.chbox'), n, n.locked);
+  const inBook = n.book ? n : n.ch ? bookOf(n) : null;
+  if (inBook) startDay(inBook);
+  if ($('.bkbox')) chapterList($('.bkbox'), n, go);
+  if ($('.chbox')) chapterHead($('.chbox'), n, n.locked);
   title.oninput = () => { n.title = title.value.replace(/\n/g, ' '); size(); touch(); };
   title.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ed.focus(); } };
   $('.note').onclick = e => {
@@ -335,9 +355,11 @@ async function historySheet(n) {
   });
 }
 function exportSheet(n) {
-  const run = f => () => shut(() => f(n).catch(e => { console.error(e); toast(t('failed')); }));
-  layer(`<h1>${t('export')}</h1>${group((n.db ? row('csv', 'table', 'CSV') : row('md', 'file-text', 'Markdown')) + row('html', 'code', 'HTML') + row('pdf', 'file', 'PDF'))}`, {
-    act: { csv: run(exportCsv), md: run(exportMarkdown), html: run(exportHtml), pdf: run(exportPdf) },
+  let done = false;
+  const of = () => (n.book ? bookDoc(n, done) : n);
+  const run = f => () => shut(() => f(of()).catch(e => { console.error(e); toast(t('failed')); }));
+  layer(`<h1>${t(n.book ? 'bk.export' : 'export')}</h1>${n.book ? `<div class="ch">${choice('data-l="done"', 'check-square', t('bk.onlyDone'), { on: false, mark: 'sw' })}</div>` : ''}${group((n.book ? row('docx', 'file-text', 'Word') : '') + (n.db ? row('csv', 'table', 'CSV') : row('md', 'file-text', 'Markdown')) + row('html', 'code', 'HTML') + row('pdf', 'file', 'PDF'))}`, {
+    act: { done: b => { done = !done; b.setAttribute('aria-pressed', done); }, docx: run(exportDocx), csv: run(exportCsv), md: run(exportMarkdown), html: run(exportHtml), pdf: run(exportPdf) },
   });
 }
 

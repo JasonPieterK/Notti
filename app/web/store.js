@@ -377,8 +377,9 @@ export function fixNote(n) {
   const blocks = n.blocks.map(fixBlock).filter(Boolean);
   const cover = str(n.cover, 80), [kind, ref] = cover.split(':');
   return newNote({
-    ...(n.book && { book: { type: n.book.type === 'nonfiction' ? 'nonfiction' : 'fiction', goal: Math.max(0, num(n.book.goal)) } }),
-    ...(n.ch && { ch: { s: ['idea', 'draft', 'revise', 'done'].includes(n.ch.s) ? n.ch.s : 'idea', sum: str(n.ch.sum, 300), o: num(n.ch.o) } }),
+    ...(n.book && { book: { type: n.book.type === 'nonfiction' ? 'nonfiction' : 'fiction', goal: Math.max(0, num(n.book.goal)), ...(DATE.test(n.book.due) && { due: n.book.due }), ...(DATE.test(n.book.day?.d) && { day: { d: n.book.day.d, base: Math.max(0, num(n.book.day.base)) } }),
+      ...Object.fromEntries(['people', 'places', 'reader'].flatMap(k => (id(n.book[k]) ? [[k, n.book[k]]] : []))) } }),
+    ...(n.ch && { ch: { s: ['idea', 'draft', 'revise', 'done'].includes(n.ch.s) ? n.ch.s : 'idea', sum: str(n.ch.sum, 300), o: num(n.ch.o), ...(n.ch.part === true && { part: true }) } }),
     ...(n.tpl && typeof n.tpl === 'string' && { tpl: n.tpl.slice(0, 200) }),
     ...(n.db && typeof n.db === 'object' && { db: fixDb(n.db) }), ...(n.vals && typeof n.vals === 'object' && { vals: fixVals(n.vals) }),
     id: n.id, title: str(n.title, 500), blocks: blocks.length ? blocks : [{ t: 'text', h: '' }],

@@ -100,7 +100,7 @@ function read(el) {
   return { ...b, ...(text && { cap: text }), ...extra };
 }
 
-export function editor(root, bar, note, { changed, go, pickEmoji, database, locked }) {
+export function editor(root, bar, note, { changed, go, pickEmoji, database, locked, mention }) {
   showDatabase = database;
   const blocks = () => { fill(); return [...root.children].map(read).filter(Boolean); };
   let past = [], future = [], shown = '', last = null, busy = false, pop = null;
@@ -498,7 +498,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
         return { i: 'calendar-blank', a: t(k), b: dayText(day), run: () => dateTo(day) };
       });
       if (link) pop = { n, from: before.length - link[1].length - 2, list: pages(link[1]) };
-      else if (at) pop = { n, from: before.length - at[1].length - 1, list: [...days(at[1]), ...pages(at[1])] };
+      else if (at) pop = { n, from: before.length - at[1].length - 1, list: [...days(at[1]), ...pages(at[1]), ...(mention?.(at[1].trim()) || []).map(x => ({ i: x.i, a: x.a, run: () => linkTo(x.make()) }))] };
       else if (slash) pop = { n, from: before.length - slash[1].length - 1, list: GROUPS.flatMap(([g, list]) => list.filter(([k]) => has(t(k), slash[1])).map(([k, i]) => ({ g: t(g), i, a: t(k), b: t(k + '.d'), run: add[k] }))) };
       if (!link && pop && !pop.list.length) pop = null;
     }
