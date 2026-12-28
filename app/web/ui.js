@@ -1,10 +1,21 @@
 // Small shared parts: icons, messages, sheets and Back.
 import { t, lang } from './i18n.js';
 import { esc, prefs, dateText, dateWriter } from './store.js';
-import { dismiss, pullDown } from './motion.js';
+import { AFTER, quiet, dismiss, pullDown } from './motion.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
-export const ic = (n, s = 20) => `<svg width="${s}" height="${s}" aria-hidden="true"><use href="icons.svg#${n}"/></svg>`;
+// The icons are put in the page once. As a file, the phone read them again for each new screen.
+let sheet = 'icons.svg#';
+export async function loadIcons() {
+  try {
+    const text = await (await fetch('icons.svg')).text(), box = document.createElement('div');
+    box.hidden = true;
+    box.innerHTML = text.replaceAll('<symbol id="', '<symbol id="i-');
+    document.body.append(box);
+    sheet = '#i-';
+  } catch (e) { console.error(e); } // the file still works
+}
+export const ic = (n, s = 20) => `<svg width="${s}" height="${s}" aria-hidden="true"><use href="${sheet}${n}"/></svg>`;
 
 let timer;
 export function toast(text, action, run) {
@@ -25,7 +36,7 @@ export function layer(html, { full = false, act = {}, ready, closed } = {}) {
   open = { closed, from, then: null };
   root.innerHTML = full ? `<div class="full" role="dialog" aria-modal="true"></div>` : `<div class="dim" data-l="close"></div><div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><button class="x" data-l="close" aria-label="${t('close')}">${ic('x', 18)}</button>${html}</div>`;
   root.className = swap ? 'on swap' : 'on';
-  $('#app').inert = true;
+  setTimeout(() => { if (open) $('#app').inert = true; }, quiet() ? 0 : AFTER); // it styles the whole screen again, so not while the sheet moves
   const box = root.lastElementChild;
   box.onclick = null;
   root.onclick = e => {

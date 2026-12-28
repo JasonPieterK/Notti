@@ -3,6 +3,11 @@
 const less = matchMedia('(prefers-reduced-motion: reduce)'), big = matchMedia('(min-width:900px)'); // asked once: asking again is slow
 export const quiet = () => less.matches;
 const OUT = 'cubic-bezier(.23,1,.32,1)', SLIDE = 'cubic-bezier(.32,.72,0,1)';
+const IN = 380, BACK = 340; // a long soft end looks smoother than a short move
+/** Work that can wait until the slide is over. */
+export const AFTER = IN + 60;
+/** A part of the screen that changes in place. */
+export const fadeIn = el => { if (!quiet()) el?.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: OUT }); };
 const wide = () => big.matches;
 const inView = r => r.width > 0 && r.bottom > 0 && r.top < innerHeight;
 
@@ -20,10 +25,13 @@ function ghost(el, r, frames, ms, easing, layer = 4) {
 }
 
 // ---- From one screen to another
+/** The screen that shows. Home stays in the page under the others. */
+const now = () => document.querySelector('#screen main') || document.querySelector('#home:not(.away)');
 /** Call before the old screen goes. Returns what `arrive` needs. */
 export function leaving() {
-  const el = document.querySelector('main');
+  const el = now();
   if (quiet() || !el) return null;
+  if (el.id === 'home') return { el, home: true };
   el.querySelectorAll('.scroll').forEach(x => { x.at = x.scrollTop; }); // a removed element forgets its scroll
   // What is below the screen does not need to leave with it.
   const r = el.getBoundingClientRect(), below = wide() ? [] : [...el.querySelectorAll('.tree>li,.body>.b,.dt tbody tr,.bc,.gv>*,.lv>li,.hits>li,.tc,.rest')].filter(x => x.getBoundingClientRect().top > r.bottom + 50);
@@ -31,17 +39,21 @@ export function leaving() {
 }
 /** dir: 1 deeper, -1 back, 0 between tabs. */
 export function arrive(dir, old) {
-  const el = document.querySelector('main');
+  const el = now();
   if (quiet() || !el) return;
-  if (!dir || !old) return void el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
-  old.below.forEach(x => x.remove());
+  if (!dir || !old) return fadeIn(el);
+  old.below?.forEach(x => x.remove());
   if (wide()) return void el.animate([{ opacity: 0, transform: `translateX(${dir * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: 200, easing: OUT });
   if (dir > 0) {
-    ghost(old.el, old.r, [{ transform: 'none' }, { transform: 'translateX(-20%)' }], 300, SLIDE, -1);
-    el.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 300, easing: SLIDE });
+    const out = [{ transform: 'none', opacity: 1 }, { transform: 'translateX(-24%)', opacity: .4 }];
+    if (old.home) {
+      old.el.classList.remove('away');
+      old.el.animate(out, { duration: IN, easing: SLIDE }).onfinish = () => old.el.on || old.el.classList.add('away');
+    } else ghost(old.el, old.r, out, IN, SLIDE, -1);
+    el.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: IN, easing: SLIDE });
   } else {
-    ghost(old.el, old.r, [{ transform: 'none' }, { transform: 'translateX(100%)' }], 260, SLIDE);
-    el.animate([{ transform: 'translateX(-20%)' }, { transform: 'none' }], { duration: 260, easing: SLIDE });
+    if (!old.home) ghost(old.el, old.r, [{ transform: 'none' }, { transform: 'translateX(100%)' }], BACK, SLIDE);
+    el.animate([{ transform: 'translateX(-24%)', opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: BACK, easing: SLIDE });
   }
 }
 
@@ -51,7 +63,7 @@ const name = el => (el.closest('.sec')?.className || '') + el.dataset.key;
 export function marks(root) {
   const out = new Map;
   if (quiet() || !root) return out;
-  for (const el of root.querySelectorAll('[data-key]')) { const r = el.getBoundingClientRect(); if (inView(r)) out.set(name(el), { el, r }); }
+  for (const el of root.querySelectorAll('[data-key]')) { const r = el.getBoundingClientRect(); if (inView(r)) out.set(name(el), { el, r, open: el.querySelector('[aria-expanded]')?.ariaExpanded }); }
   return out;
 }
 /** Call after: rows slide to their new place, new rows fade in, removed rows fade out. */
@@ -64,8 +76,8 @@ export function glide(root, old) {
     seen.add(key);
     if (was) slide(el, was.r.left - r.left, was.r.top - r.top);
     else if (inView(r)) el.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: OUT });
-    const a = el.querySelector('[aria-expanded]'), b = was?.el.querySelector('[aria-expanded]');
-    if (a && b && a.ariaExpanded !== b.ariaExpanded) a.querySelector('svg').animate([{ transform: `rotate(${a.ariaExpanded === 'true' ? -90 : 90}deg)` }, { transform: 'none' }], { duration: 200, easing: OUT });
+    const a = el.querySelector('[aria-expanded]');
+    if (a && was?.open && a.ariaExpanded !== was.open) a.querySelector('svg').animate([{ transform: `rotate(${a.ariaExpanded === 'true' ? -90 : 90}deg)` }, { transform: 'none' }], { duration: 200, easing: OUT });
   }
   for (const [key, { el, r }] of old) if (!seen.has(key) && el.tagName !== 'TR') ghost(el, r, [{ opacity: 1 }, { opacity: 0 }], 120, 'ease-out');
 }

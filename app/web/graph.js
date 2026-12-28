@@ -368,8 +368,13 @@ export function openGraph(box, { id, all, head, show, go, again }) {
     wakeUp();
   }
   const list = $('.glist', box);
-  const fill = () => { if (!list.childElementCount) list.innerHTML = order.map(d => `<li><button data-id="${d.id}">${esc(titleOf(d.n))}, ${about(d)}</button></li>`).join(''); };
-  const later = setTimeout(fill, quiet() ? 0 : 600); // nobody sees it, so it waits for the slide
+  // The list for screen readers: nobody sees it, so it waits for the slide and comes in small parts.
+  let later = 0, listed = 0;
+  const fill = () => {
+    list.insertAdjacentHTML('beforeend', order.slice(listed, listed += 25).map(d => `<li><button data-id="${d.id}">${esc(titleOf(d.n))}, ${about(d)}</button></li>`).join(''));
+    if (listed < order.length) later = setTimeout(fill, 30);
+  };
+  later = setTimeout(fill, quiet() ? 0 : 600);
   list.onclick = e => { const x = e.target.closest('button')?.dataset.id; if (x) go('#/n/' + x); };
   list.addEventListener('focusin', e => choose(by.get(e.target.dataset.id), true));
 

@@ -1,4 +1,5 @@
 // Long lists: the first rows now, the others when they come near the screen. A spacer keeps the scroll length.
+import { AFTER, quiet } from './motion.js';
 const FIRST = 24, heights = new Map; // the true row heights seen before, by key: Back must find the same place
 /** The rows to show now, and a spacer for the others. `tag` is the element that fits in the list. Give `lists` to `follow` after. */
 export function cut(lists, rows, html, height, { tag = 'div', first = FIRST, key } = {}) {
@@ -12,9 +13,9 @@ export function cut(lists, rows, html, height, { tag = 'div', first = FIRST, key
 export function follow(box, lists, grown = () => {}, again = false) {
   if (!lists.length) return () => {};
   const space = (target, list) => { (target.firstElementChild || target).style.height = (list.rows.length - list.at) * list.height + 'px'; };
-  function grow(target) {
-    const list = lists[target.dataset.rest], far = innerHeight + 500 - target.getBoundingClientRect().top;
-    const to = Math.min(list.rows.length, list.at + Math.max(12, Math.ceil(far / list.height)));
+  function grow(target, more = 500) {
+    const list = lists[target.dataset.rest], far = innerHeight + more - target.getBoundingClientRect().top;
+    const to = Math.min(list.rows.length, list.at + Math.max(8, Math.ceil(far / list.height)));
     target.insertAdjacentHTML('beforebegin', list.rows.slice(list.at, to).map(list.html).join(''));
     list.at = to;
     seen.unobserve(target);
@@ -37,13 +38,16 @@ export function follow(box, lists, grown = () => {}, again = false) {
       const side = target.closest('.bv');
       if (side) side.querySelectorAll('.rest').forEach(x => near.add(x)); else near.add(target);
     }
-    near.forEach(grow);
+    near.forEach(x => grow(x, all.more));
     if (near.size) grown();
   };
   const seen = new IntersectionObserver(look, { root: box.closest('.scroll'), rootMargin: '500px 0px' });
   const marks = [...box.querySelectorAll('[data-rest]')];
-  marks.forEach(x => seen.observe(x));
+  const begin = () => { clearTimeout(wait); marks.forEach(x => x.isConnected && seen.observe(x)); }, scroll = box.closest('.scroll');
+  // The first rows fill the screen, so the next ones wait for the slide to end, or for the first scroll.
+  const wait = setTimeout(begin, again || quiet() ? 0 : AFTER);
+  scroll?.addEventListener('scroll', begin, { once: true, passive: true });
   // Drawn again while the person is far down: fill before the next picture, so nothing blinks.
-  if (again && box.closest('.scroll')?.scrollTop) look(marks.map(target => { const r = target.getBoundingClientRect(); return { target, isIntersecting: r.top < innerHeight + 500 && r.bottom > -500 }; }));
-  return () => seen.disconnect();
+  if (again && box.closest('.scroll')?.scrollTop) look(Object.assign(marks.map(target => { const r = target.getBoundingClientRect(); return { target, isIntersecting: r.top < innerHeight + 500 && r.bottom > -500 }; }), { more: 60 }));
+  return () => { clearTimeout(wait); scroll?.removeEventListener('scroll', begin); seen.disconnect(); };
 }
