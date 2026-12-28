@@ -1,6 +1,6 @@
 import { t, count, lang, setLang } from './i18n.js';
 import * as st from './store.js';
-import { $, ic, loadIcons, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile } from './ui.js';
+import { $, ic, loadIcons, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile, choice, pickSheet } from './ui.js';
 import { editor, shrink } from './editor.js';
 import { drawing } from './draw.js';
 import { databaseView, rowProps, chooseKind, makeDatabase, fillRows, sampleTable } from './dbview.js';
@@ -210,7 +210,7 @@ function noteScreen(n) {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
     $('.crumb').innerHTML = `<b>${esc(titleOf(n))}</b><small>${parent ? esc(titleOf(parent)) : ic('lock-simple', 13) + t('private')}</small>`;
     $('.meta').innerHTML = tags.map(x => `<a href="#/search/${encodeURIComponent(x)}">#${esc(x)}</a>`).join('') + (links.length && !n.nolinks ? `<button data-n="links">${ic('link', 17)}${count('linked', links.length)}</button>` : '');
-    $('.use').innerHTML = isDb || isRow || n.book || n.ch || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="tcs">${suggested().map(x => built(x, `data-n="use" data-id="${x.id}"`)).join('')}</div><div class="chips"><button data-n="db">${t('db')}</button><button data-n="templates">${t('moreTemplates')}</button></div>`;
+    $('.use').innerHTML = isDb || isRow || n.book || n.ch || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="tcs">${suggested().map(x => built(x, `data-n="use" data-id="${x.id}"`)).join('')}</div><div class="ch">${choice('data-n="db"', 'table', t('db'), { mark: 'go' })}${choice('data-n="templates"', 'squares-four', t('moreTemplates'), { mark: 'go' })}</div>`;
   }
   function look() {
     const c = $('.cov');
@@ -376,8 +376,11 @@ function templatesScreen() {
     if (only) return part(t('tg.' + only), TEMPLATES.filter(x => x.group === only).map(x => built(x)));
     return (you.length ? part(t('forYou'), you.map(x => built(x)), 'side') : '') + own + (all ? groups : groups.slice(0, 1)).map(g => part(t('tg.' + g), TEMPLATES.filter(x => x.group === g).map(x => built(x)))).join('') + (mine.length || !all ? '' : `<p class="lead">${t('noOwnTemplates')}</p>`);
   };
+  const icons = { '': 'squares-four', plan: 'calendar-blank', study: 'lightbulb', work: 'table', home: 'house', travel: 'globe', journal: 'note-pencil', mine: 'star' };
+  const groupName = g => t(g ? 'tg.' + g : 'all');
+  const filterRow = () => choice('data-filter', icons[only] || 'squares-four', t('show_'), { now: groupName(only), mark: 'go' });
   const whole = quiet() || wideScreen.matches; // on a phone the lower groups come after the slide
-  app.innerHTML = shell(`<div class="scroll plain gal"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('templates')}</h1></header><div class="chips flt_" role="group">${['', ...groups].map(g => `<button data-g="${g}" aria-pressed="${g === only}">${t(g ? 'tg.' + g : 'all')}</button>`).join('')}</div><div class="tl__">${list(whole)}</div></div>`);
+  app.innerHTML = shell(`<div class="scroll plain gal"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('templates')}</h1></header><div class="ch flt_">${filterRow()}</div><div class="tl__">${list(whole)}</div></div>`);
   const box = $('.tl__');
   if (!whole && !only) setTimeout(() => {
     if (!box.isConnected || only) return;
@@ -387,15 +390,14 @@ function templatesScreen() {
     next();
   }, 360);
   $('.scroll').onclick = e => {
-    const g = e.target.closest('[data-g]');
-    if (g) {
-      only = g.dataset.g;
-      $('.flt_').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === g));
-      g.scrollIntoView({ block: 'nearest', inline: 'center', behavior: quiet() ? 'auto' : 'smooth' });
-      $('.tl__').innerHTML = list(true);
-      $('.scroll').scrollTop = 0;
-      cascade($('.tl__').querySelectorAll('.tc'), { y: 10, step: 30, ms: 240 });
-      return;
+    if (e.target.closest('[data-filter]')) {
+      return pickSheet(t('show_'), ['', ...groups].map(g => [g, icons[g] || 'squares-four', groupName(g)]), only, g => {
+        only = g;
+        $('.flt_').innerHTML = filterRow();
+        $('.tl__').innerHTML = list(true);
+        $('.scroll').scrollTop = 0;
+        cascade($('.tl__').querySelectorAll('.tc'), { y: 10, step: 30, ms: 240 });
+      });
     }
     const id = e.target.closest('[data-t_]')?.getAttribute('data-t_'), x = templateOf(id), own = !x && notes.get(id);
     if (x || own) templateSheet(x, own);
@@ -524,7 +526,8 @@ function settingsScreen(id) {
   const wide = wideScreen.matches, names = { en: 'English', id: 'Indonesia' };
   const block = (title, body) => `<section class="blk">${title ? `<h2>${t(title)}</h2>` : ''}<div class="box_">${body}</div></section>`;
   const line = (k, control, about = '') => `<div class="set"><span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span>${control}</div>`;
-  const pick = (k, now, options) => `<div class="seg" role="group" aria-label="${t(k)}">${options.map(([v, label]) => `<button data-s="pick" data-k="${k}" data-id="${v}" aria-pressed="${v === now}">${label}</button>`).join('')}</div>`;
+  const PICK_ICON = { system: 'phone', light: 'lightbulb', dark: 'circle-half', s: 'text-t', m: 'text-aa', l: 'text-h', en: 'globe', id: 'globe' };
+  const pick = (k, now, options) => `<div class="ch" role="group" aria-label="${t(k)}">${options.map(([v, label]) => choice(`data-s="pick" data-k="${k}" data-id="${v}"`, PICK_ICON[v] || 'calendar-blank', label, { on: v === now })).join('')}</div>`;
   const tall = (k, control) => `<div class="set tall"><b>${t(k)}</b>${control}</div>`;
   const button = (a, i, k, about = '') => `<button class="row big" data-s="${a}">${ic(i, 22)}<span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span></button>`;
   const text = (k, label) => `<input class="in_" data-k="${k}" maxlength="40" value="${esc(prefs[k])}" aria-label="${t(label)}" placeholder="${t(label)}">`;

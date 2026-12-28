@@ -25,6 +25,7 @@ const T = {
   search: ['Search', 'Cari'], new: ['New page', 'Halaman baru'], inbox: ['Inbox', 'Kotak masuk'], workspace: ['Workspace menu', 'Menu ruang kerja'],
   today: ['Today', 'Hari ini'], yesterday: ['Yesterday', 'Kemarin'], week: ['Past 7 days', '7 hari terakhir'], older: ['Older', 'Lebih lama'],
   allBlocks: ['All blocks', 'Semua blok'], makePage: ['Create page “{q}”', 'Buat halaman “{q}”'],
+  show_: ['Show', 'Tampilkan'], 'bk.fiction.d': ['A story with characters and places', 'Cerita dengan tokoh dan tempat'], 'bk.nonfiction.d': ['Teach or explain something', 'Mengajar atau menjelaskan sesuatu'],
   books: ['Books', 'Buku'], 'bk.new': ['New book', 'Buku baru'], 'bk.name': ['Book title', 'Judul buku'], 'bk.untitled': ['My book', 'Bukuku'],
   'bk.kind': ['Kind', 'Jenis'], 'bk.fiction': ['Fiction', 'Fiksi'], 'bk.nonfiction': ['Non-fiction', 'Nonfiksi'], 'bk.length': ['Length goal', 'Target panjang'], 'bk.noGoal': ['No goal', 'Tanpa target'],
   'bk.make': ['Create book', 'Buat buku'], 'bk.words': ['{n} words', '{n} kata'], 'bk.of': ['{n} of {m} words', '{n} dari {m} kata'], 'bk.continue': ['Continue writing', 'Lanjut menulis'],

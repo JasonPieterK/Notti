@@ -64,17 +64,17 @@ const PARTS = {
     }
     await open(''); await measure('Open the database', () => p.evaluate(() => { const a = document.createElement('a'); a.href = '#/n/db'; document.querySelector('#app').append(a); a.click(); }));
     await open(''); await measure('Templates: open', () => p.evaluate(() => { const a = document.createElement('a'); a.href = '#/templates'; document.querySelector('#app').append(a); a.click(); }));
-    await measure('Templates: scroll', () => swipe(0, -400)); await measure('Templates: filter', () => text('button', 'Work'));
+    await measure('Templates: scroll', () => swipe(0, -400)); await measure('Templates: filter list', () => click('[data-filter]')); await measure('Templates: filter', () => click('.sheet [data-id=work]'));
     await open('search'); await measure('Search: typing', () => p.locator('.sf input').pressSequentially('page 1', { delay: 60 }), 400); await measure('Search: scroll', () => swipe(0, -400));
     await open(''); await measure('Settings: open', () => p.evaluate(() => { const a = document.createElement('a'); a.href = '#/settings'; document.querySelector('#app').append(a); a.click(); }));
-    await measure('Settings: Appearance', () => click('.settings [data-id=look]')); await measure('Settings: dark', () => text('.seg button', 'Dark')); await measure('Settings: back', () => p.evaluate(() => history.back()));
+    await measure('Settings: Appearance', () => click('.settings [data-id=look]')); await measure('Settings: dark', () => text('.ch .pk', 'Dark')); await measure('Settings: back', () => p.evaluate(() => history.back()));
     await open('trash'); await measure('Trash: scroll', () => swipe(0, -300));
   },
   3: async () => {
     await open(''); await measure('Graph: opens and settles', () => p.evaluate(() => { const a = document.createElement('a'); a.href = '#/graph'; document.querySelector('#app').append(a); a.click(); }), 2500);
     await measure('Graph: move', () => swipe(-120, -200)); await measure('Graph: pinch', async () => { await touch('touchStart', [170, 400], [220, 400]); for (let i = 1; i <= 30; i++) { await touch('touchMove', [170 - i * 4, 400], [220 + i * 4, 400]); await p.waitForTimeout(8); } await touch('touchEnd'); });
     await open('graph'); const s = await p.evaluate(() => { const c = document.querySelector('.gbox canvas'), r = c.getBoundingClientRect(), x = c.spot('p0'); return [x.x + r.left, x.y + r.top]; });
-    await measure('Graph: drag a dot', () => swipe(60, 80, s)); await measure('Graph: choose a page', () => p.touchscreen.tap(...s)); await measure('Graph: options', () => click('[data-g=opts]')); await measure('Graph: hide names', () => click('[data-k=names]')); await measure('Graph: space', () => click('[data-k=space][data-id=l]'), 1500);
+    await measure('Graph: drag a dot', () => swipe(60, 80, s)); await measure('Graph: choose a page', () => p.touchscreen.tap(...s)); await measure('Graph: options', () => click('[data-g=opts]')); await measure('Graph: hide names', () => click('[data-k=names]')); await measure('Graph: space', () => p.locator('[data-r=space]').fill('2'), 1500);
     await open('n/p1'); await measure('Graph: around a page', () => p.evaluate(() => { const a = document.createElement('a'); a.href = '#/graph/p1'; document.querySelector('#app').append(a); a.click(); }), 1500);
     // The first minutes: splash, Welcome, the questions
     await p.evaluate(async () => { const st = await import('./store.js'); st.prefs.intro = false; st.prefs.ob = null; await st.savePrefs(); });

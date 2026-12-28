@@ -4,7 +4,7 @@ import * as st from './store.js';
 import { $, ic } from './ui.js';
 import { quiet, cascade } from './motion.js';
 import { mascot, wake } from './mascot.js';
-import { makeBook, goalName, KINDS, GOALS } from './book.js';
+import { makeBook, kindRows, lengthPick, wireLength } from './book.js';
 
 const { esc, prefs } = st;
 const LAST = 3;
@@ -27,12 +27,11 @@ export function intro({ app, paint, depth, done }) {
   };
   const head = (title, sub) => `<div class="oh"><h1>${esc(title).replace('\n', '<br>')}</h1>${sub ? `<p>${sub}</p>` : ''}</div>`;
   const foot = label => `<div class="ft"><button class="cta wide" data-i="next">${label}</button></div>`;
-  const choice = (a, id, on, label, extra = '') => `<button data-i="${a}" data-id="${esc(id)}" aria-pressed="${on}" ${extra}>${on ? ic('check', 15) : ''}${esc(label)}</button>`;
   const pages = [
     () => `<div class="ow"><section><header class="lgx"><img class="logo" src="logo/logo-ink.svg" alt="Notti"><div class="lang">${langHtml('data-i="lang"')}</div></header><div class="ot1"><h1>${esc(t('w.title')).replace('\n', '<br>')}</h1><p>${t('w.sub')}</p></div></section><div class="yb">${mascot('normal', 132)}<button class="cta wide" data-i="next">${t('start')}</button></div></div>`,
     () => `<div class="scroll">${head(t('n.title'), t('n.sub'))}<input class="field nm" maxlength="40" value="${esc(o.name)}" placeholder="${t('n.ph')}" aria-label="${t('n.ph')}" autocomplete="given-name" enterkeyhint="next"></div>${foot(t('next'))}`,
-    () => `<div class="scroll">${head(t('w.book'), t('w.bookSub'))}<input class="field bt" maxlength="120" value="${esc(o.title || '')}" placeholder="${t('bk.name')}" aria-label="${t('bk.name')}" enterkeyhint="next"><div class="chips pick">${KINDS.map(k => choice('kind', k, (o.kind || 'fiction') === k, t('bk.' + k))).join('')}</div></div>${foot(t('next'))}`,
-    () => `<div class="scroll">${head(t('w.len'), t('w.lenSub'))}<div class="chips pick">${GOALS.map(v => choice('goal', String(v), (o.goal ?? 60000) === v, goalName(v))).join('')}</div></div>${foot(t('bk.make'))}`,
+    () => `<div class="scroll">${head(t('w.book'), t('w.bookSub'))}<input class="field bt" maxlength="120" value="${esc(o.title || '')}" placeholder="${t('bk.name')}" aria-label="${t('bk.name')}" enterkeyhint="next">${kindRows('data-i="kind"', o.kind || 'fiction')}</div>${foot(t('next'))}`,
+    () => `<div class="scroll">${head(t('w.len'), t('w.lenSub'))}${lengthPick('data-i="goal"', o.goal ?? 60000)}</div>${foot(t('bk.make'))}`,
   ];
   const n = o.step = Math.min(o.step, LAST), bar = `<header class="ot"><button data-i="back" aria-label="${t('back')}">${ic('caret-left', 22)}</button><div class="pr" role="img" aria-label="${t('step', { n, m: LAST })}"><i style="transform:scaleX(${n / LAST})"></i></div><button data-i="skip">${t('skip')}</button></header>`;
   app.innerHTML = `<div class="intro s${n}">${n ? bar : ''}${pages[n]()}</div>`;
@@ -44,7 +43,7 @@ export function intro({ app, paint, depth, done }) {
     shown = n;
   }
   wake($('.yb .masc'), quiet());
-  const bt = $('.bt'), nm = $('.nm');
+  const bt = $('.bt'), nm = $('.nm'), none = $('.len') && wireLength(box, v => { o.goal = v; keep(); });
   if (bt) { bt.oninput = () => { o.title = bt.value; keep(); }; bt.onkeydown = e => { if (e.key === 'Enter') to(3); }; }
   if (nm) { nm.oninput = () => { o.name = nm.value.trim(); keep(); }; nm.onkeydown = e => { if (e.key === 'Enter') to(2); }; nm.focus({ preventScroll: true }); }
 
@@ -65,7 +64,7 @@ export function intro({ app, paint, depth, done }) {
     if (a === 'next') { if (n === LAST) { b.disabled = true; finish(true); } else to(n + 1); }
     if (a === 'skip') { b.disabled = true; finish(false); }
     if (a === 'kind') { o.kind = id; again(); keep(); }
-    if (a === 'goal') { o.goal = +id; again(); keep(); }
+    if (a === 'goal') none();
   };
 }
 export function greeting(name) {
