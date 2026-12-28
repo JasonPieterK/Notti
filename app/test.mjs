@@ -420,11 +420,11 @@ await tap('Get started');
     await action('Lock page'); await p.locator('.note.locked').waitFor();
     assert.equal(await p.locator('.body').getAttribute('contenteditable'), 'false'); assert.ok(await p.locator('.title').evaluate(e => e.readOnly)); assert.ok(await p.locator('.bar').isHidden());
     await p.reload(); await p.locator('.note.locked.small').waitFor();
-    await tap('More'); await p.getByText(/^\d+ words$/).waitFor(); await shot('61-page-menu'); await sheet('Lock page'); await p.locator('.note:not(.locked) .body[contenteditable=true]').waitFor();
+    await tap('More'); assert.equal(await p.locator(".sheet .words").innerText(), await p.locator(".wc").innerText()); await shot('61-page-menu'); await sheet('Lock page'); await p.locator('.note:not(.locked) .body[contenteditable=true]').waitFor();
   });
   await step('settings', async () => {
     await home(); await settings(); await p.locator('.settings .me').click(); await p.getByLabel('Your name').fill('Sam'); await back(); await p.locator('.me b', { hasText: 'Sam' }).first().waitFor();
-    await topic('Start and workspace'); await p.getByLabel('Workspace name').fill('Home office'); await p.getByLabel('Workspace name').blur();
+    await topic('Start screen'); await p.getByLabel('Workspace name').fill('Home office'); await p.getByLabel('Workspace name').blur();
     const at = async (page, name) => { await topic(page); await p.locator('.part').getByRole('button', { name }).click(); await back(); };
     await p.locator('.part').getByRole('button', { name: /^Last page/ }).click(); await shot('62-start'); await back();
     await topic('Language and dates'); await p.getByLabel('Date format', { exact: true }).selectOption('ymd'); await shot('62-lang'); await back();
@@ -437,7 +437,7 @@ await tap('Get started');
     await p.locator('.phone .tree a', { hasText: 'Trip book' }).click(); await p.waitForTimeout(400);
     await p.goto(url); await p.locator('.title').waitFor(); assert.equal(await p.locator('.title').inputValue(), 'Trip book');
     await home(); await settings(); await p.locator('.me b', { hasText: 'Sam' }).waitFor();
-    await at('Start and workspace', /^Home/); await at('Appearance', 'Normal'); await topic('Language and dates'); await p.getByLabel('Date format', { exact: true }).selectOption('auto');
+    await at('Start screen', /^Home/); await at('Appearance', 'Normal'); await topic('Language and dates'); await p.getByLabel('Date format', { exact: true }).selectOption('auto');
   });
   await step('dark theme', async () => {
     await home(); await settings('Appearance'); await tap('Dark'); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('20-dark-settings');
@@ -446,6 +446,20 @@ await tap('Get started');
   await step('wide screen and Indonesian', async () => {
     await p.setViewportSize({ width: 1280, height: 800 }); await shot('18-wide');
     await tap('Close'); await p.goto(url + '#/settings'); await p.locator('.two .col').nth(1).waitFor(); await shot('18-settings'); await topic('Language and dates'); await shot('18-settings-2'); await tap('Indonesia'); await p.locator('.two h1', { hasText: 'Bahasa dan tanggal' }).waitFor(); await p.setViewportSize({ width: 390, height: 800 }); await shot('19-indonesian');
+  });
+  await step('settings: writing and export', async () => {
+    await p.setViewportSize({ width: 390, height: 800 }); await p.evaluate(async () => { const st = await import('./store.js'); st.prefs.lang = 'en'; await st.savePrefs(); }); await p.goto(url + '#/settings/write'); await p.reload(); await p.locator('.settings .len').waitFor();
+    await p.locator('.settings [data-k=kind], .settings [data-id=nonfiction]').first().click();
+    await p.getByRole('slider', { name: 'Length goal' }).fill('30000'); await p.getByRole('slider', { name: 'Line width' }).fill('0'); await p.getByRole('slider', { name: 'Line spacing' }).fill('2');
+    await p.locator('.settings .pk', { hasText: 'Serif' }).first().click(); await shot('63-writing');
+    await p.goto(url + '#/settings/out'); await p.reload(); await p.locator('input[data-k=author]').fill('Mia Writer'); await p.locator('.settings .pk', { hasText: 'Letter' }).click(); await p.waitForTimeout(400); await shot('64-export');
+    await p.reload(); await p.locator('input[data-k=author]').waitFor(); assert.equal(await p.locator('input[data-k=author]').inputValue(), 'Mia Writer');
+    assert.deepEqual(await p.evaluate(async () => { const { prefs } = await import('./store.js'); return [prefs.kind, prefs.goal, prefs.width, prefs.lead, prefs.font, prefs.paper, document.documentElement.dataset.width]; }), ['nonfiction', 30000, 's', 'l', 'serif', 'letter', 's']);
+    // a week without a backup: Home says so
+    await p.evaluate(async () => { const st = await import('./store.js'); st.prefs.since = '2000-01-01'; st.prefs.backedUp = ''; await st.savePrefs(); });
+    await p.goto(url); await p.reload(); await p.locator('.nudge').waitFor(); await shot('65-nudge'); await p.locator('.nudge').click(); await p.getByText('No backup yet').waitFor();
+    await p.evaluate(async () => { const st = await import('./store.js'); Object.assign(st.prefs, { font: '', width: 'm', lead: 'm' }); await st.savePrefs(); });
+    await p.goto(url); await p.reload();
   });
   assert.deepEqual(problems, []);
   console.log('all good');

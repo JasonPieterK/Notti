@@ -21,6 +21,7 @@ export function docxBody(blocks) {
     num = b.t === 'ol' ? num + 1 : 0;
     const head = { title: 'Title', h: 'Heading1', th: 'Heading1', h2: 'Heading2', th2: 'Heading2', h3: 'Heading3', th3: 'Heading3', quote: 'Quote' }[b.t];
     if (head) return para(b.h, head, b.i, b.br ? '<w:pageBreakBefore/>' : '');
+    if (b.t === 'author') return para(b.h, '', 0, '<w:jc w:val="center"/>');
     if (b.t === 'hr') return para('* * *', '', 0, '<w:jc w:val="center"/>');
     if (b.t === 'code' || b.t === 'eq') return para(text(b.s), '', 1);
     if (b.t === 'table') return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(s => `<w:${s} w:val="single" w:sz="4"/>`).join('')}</w:tblBorders></w:tblPr>${b.r.map(r => `<w:tr>${r.map(c => `<w:tc>${para(c)}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>${para('')}`;
@@ -30,13 +31,15 @@ export function docxBody(blocks) {
 }
 const NS = 'http://schemas.openxmlformats.org';
 const style = (id, name, size, extra = '') => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="120"/>${extra}</w:pPr><w:rPr><w:b/><w:sz w:val="${size}"/></w:rPr></w:style>`;
-export function docx(blocks) {
+const PAPER = { a4: [11906, 16838], letter: [12240, 15840] };
+export function docx(blocks, paper = 'a4') {
+  const [w, h] = PAPER[paper] || PAPER.a4;
   const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
   return zip([
     { name: '[Content_Types].xml', bytes: `${head}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>` },
     { name: '_rels/.rels', bytes: `${head}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>` },
     { name: 'word/_rels/document.xml.rels', bytes: `${head}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
     { name: 'word/styles.xml', bytes: `${head}<w:styles xmlns:w="${NS}/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="360" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>${style('Title', 'Title', 56, '<w:jc w:val="center"/>')}${style('Heading1', 'heading 1', 36, '<w:outlineLvl w:val="0"/>')}${style('Heading2', 'heading 2', 30, '<w:outlineLvl w:val="1"/>')}${style('Heading3', 'heading 3', 26, '<w:outlineLvl w:val="2"/>')}<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:pPr><w:ind w:left="567"/></w:pPr><w:rPr><w:i/></w:rPr></w:style></w:styles>` },
-    { name: 'word/document.xml', bytes: `${head}<w:document xmlns:w="${NS}/wordprocessingml/2006/main"><w:body>${docxBody(blocks)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>` },
+    { name: 'word/document.xml', bytes: `${head}<w:document xmlns:w="${NS}/wordprocessingml/2006/main"><w:body>${docxBody(blocks)}<w:sectPr><w:pgSz w:w="${w}" w:h="${h}"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>` },
   ]);
 }

@@ -78,7 +78,7 @@ export function wireLength(root, set) {
 }
 /** The questions for a new book: name, kind and length. */
 export function newBook(done) {
-  let type = 'fiction', goal = 60000, none;
+  let type = prefs.kind, goal = prefs.goal, none;
   layer(`<h1>${t('bk.new')}</h1><input class="field" maxlength="120" placeholder="${t('bk.name')}" aria-label="${t('bk.name')}" enterkeyhint="done"><h2>${t('bk.kind')}</h2>${kindRows('data-l="type"', type)}<h2>${t('bk.length')}</h2>${lengthPick('data-l="goal"', goal)}<button class="cta wide" data-l="make">${t('bk.make')}</button>`, {
     act: {
       type: b => { type = b.dataset.id; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); },
@@ -186,8 +186,8 @@ export function chapterList(box, top, go) {
 
 // ---- The whole book as one page, for export
 /** Chapters in order with their scenes. Summaries and status stay out. */
-export function bookDoc(b, onlyDone) {
-  const blocks = [{ t: 'title', h: esc(titleOf(b)) }];
+export function bookDoc(b, onlyDone, author = '') {
+  const blocks = [{ t: 'title', h: esc(titleOf(b)) }, ...(author ? [{ t: 'author', h: esc(author) }] : [])];
   const list = chaptersOf(b).filter(n => n.ch.part || !onlyDone || n.ch.s === 'done');
   blocks.push(...list.map(n => ({ t: 'text', h: esc(titleOf(n)), ...(!n.ch.part && { i: 1 }) })));
   // Headings inside a chapter go below the chapter's own heading.

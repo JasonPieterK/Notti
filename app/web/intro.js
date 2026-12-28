@@ -30,8 +30,8 @@ export function intro({ app, paint, depth, done }) {
   const pages = [
     () => `<div class="ow"><section><header class="lgx"><img class="logo" src="logo/logo-ink.svg" alt="Notti"><button class="lang" data-i="lang">${ic('globe', 20)}<span>${LANGS[lang.now]}</span>${ic('caret-down', 15)}</button></header><div class="ot1"><h1>${esc(t('w.title')).replace('\n', '<br>')}</h1><p>${t('w.sub')}</p></div></section><div class="yb">${mascot('normal', 132)}<button class="cta wide" data-i="next">${t('start')}</button></div></div>`,
     () => `<div class="scroll">${head(t('n.title'), t('n.sub'))}<input class="field nm" maxlength="40" value="${esc(o.name)}" placeholder="${t('n.ph')}" aria-label="${t('n.ph')}" autocomplete="given-name" enterkeyhint="next"></div>${foot(t('next'))}`,
-    () => `<div class="scroll">${head(t('w.book'), t('w.bookSub'))}<input class="field bt" maxlength="120" value="${esc(o.title || '')}" placeholder="${t('bk.name')}" aria-label="${t('bk.name')}" enterkeyhint="next">${kindRows('data-i="kind"', o.kind || 'fiction')}</div>${foot(t('next'))}`,
-    () => `<div class="scroll">${head(t('w.len'), t('w.lenSub'))}${lengthPick('data-i="goal"', o.goal ?? 60000)}</div>${foot(t('bk.make'))}`,
+    () => `<div class="scroll">${head(t('w.book'), t('w.bookSub'))}<input class="field bt" maxlength="120" value="${esc(o.title || '')}" placeholder="${t('bk.name')}" aria-label="${t('bk.name')}" enterkeyhint="next">${kindRows('data-i="kind"', o.kind || prefs.kind)}</div>${foot(t('next'))}`,
+    () => `<div class="scroll">${head(t('w.len'), t('w.lenSub'))}${lengthPick('data-i="goal"', o.goal ?? prefs.goal)}</div>${foot(t('bk.make'))}`,
   ];
   const n = o.step = Math.min(o.step, LAST), bar = `<header class="ot"><button data-i="back" aria-label="${t('back')}">${ic('caret-left', 22)}</button><div class="pr" role="img" aria-label="${t('step', { n, m: LAST })}"><i style="transform:scaleX(${n / LAST})"></i></div><button data-i="skip">${t('skip')}</button></header>`;
   app.innerHTML = `<div class="intro s${n}">${n ? bar : ''}${pages[n]()}</div>`;
@@ -49,7 +49,7 @@ export function intro({ app, paint, depth, done }) {
 
   /** Makes the book, if one was described. */
   async function finish(made) {
-    if (made) await makeBook({ title: o.title || '', type: o.kind || 'fiction', goal: o.goal ?? 60000 });
+    if (made) await makeBook({ title: o.title || '', type: o.kind || prefs.kind, goal: o.goal ?? prefs.goal });
     prefs.name = o.name;
     prefs.intro = prefs.tip = true;
     prefs.ob = null;

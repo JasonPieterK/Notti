@@ -297,3 +297,7 @@ input[type=range]{width:100%;min-width:0;height:44px;accent-color:var(--y);touch
 .chl.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:8px 0}.cards li{flex-direction:column;align-items:stretch;border:var(--line);border-radius:12px;min-height:130px}.cards li.part_{grid-column:1/-1;min-height:0;flex-direction:row}.cards a{flex-direction:column;align-items:flex-start;gap:6px;padding:10px 12px}.cards a i{width:auto;font-size:13px}.cards a span:not(.chst){flex:none;width:100%}.cards b{white-space:normal}.cards small{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}.cards .grip{align-self:flex-end}.cards li.part_ a{flex-direction:row;flex:1}
 .scenes{margin-top:24px}.inch{margin:4px 0 12px}
 .vpick{border-bottom:var(--line)}.vpick .pk{min-height:44px;padding:4px 4px}.inch h2{font-size:16px;margin-top:20px}.inch .row{padding-left:0}
+.wc{color:var(--soft);font-size:13px}.wc:empty{display:none}
+[data-width=s] .note .doc{max-width:34em}[data-width=l] .note .doc{max-width:60em}[data-width=s] .note .doc{padding-inline:36px}[data-width=l] .note .doc{padding-inline:12px}
+[data-lead=s] .note .body{line-height:1.3}[data-lead=l] .note .body{line-height:1.9}
+.set.tall .gline{padding:0;width:100%}.nudge{border:var(--line);border-radius:12px;margin:0 6px 8px;width:auto}

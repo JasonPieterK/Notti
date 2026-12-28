@@ -9,7 +9,8 @@ import { AFTER, quiet, leaving, arrive, marks, glide, cascade } from './motion.j
 import { cut, follow } from './long.js';
 import { morph, parts } from './morph.js';
 import { mascot, wake, hop } from './mascot.js';
-import { shelf, newBook, chapterList, chapterHead, bookDoc, bookOf, isScene, startDay } from './book.js';
+import { daysBetween } from './db.js';
+import { shelf, newBook, kindRows, lengthPick, wireLength, chapterList, chapterHead, bookDoc, bookOf, isScene, startDay } from './book.js';
 import { intro, swatches, greeting } from './intro.js';
 import * as sync from './sync.js';
 import { openGraph, freshGraph } from './graph.js';
@@ -26,7 +27,7 @@ function paint() {
   const system = window.Android ? Android.systemDark() : night.matches;
   const dark = prefs.theme === 'dark' || (prefs.theme !== 'light' && system);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.documentElement.dataset.size = prefs.textSize;
+  Object.assign(document.documentElement.dataset, { size: prefs.textSize, width: prefs.width, lead: prefs.lead });
   if (prefs.accent) document.documentElement.dataset.accent = prefs.accent; else delete document.documentElement.dataset.accent;
   $('meta[name=theme-color]').content = dark ? '#000000' : '#FFFFFF';
   window.Android?.theme(dark);
@@ -181,8 +182,11 @@ let tipTime = 0; // the tip leaves by itself, so it does not stay over a page
 function homeScreen() {
   const recents = listed().sort((a, b) => b.updated - a.updated).slice(0, 10);
   if (prefs.tip && recents.length) tipTime ||= setTimeout(() => { tipTime = 0; prefs.tip = false; st.savePrefs(); $('.hint')?.remove(); }, 6000);
+  if (!prefs.since) { prefs.since = localDay(); st.savePrefs(); }
+  const late = prefs.remind && recents.length && daysBetween(prefs.backedUp || prefs.since, localDay()) >= 7;
+  const nudge = late ? `<a class="row nudge" data-key="nudge" href="#/settings/files">${ic('download-simple', 20)}<span>${t('s.nudge')}</span>${ic('caret-right', 15)}</a>` : '';
   const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1>`, empty = `<div class="calm first"><h1>${t('e.title')}</h1><p>${t('e.sub')}</p><button class="lnk" data-a="gallery">${t('templates')}</button></div><div class="peek_">${mascot('look', 150, 'peek')}</div>`;
-  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${section('books', shelf())}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
+  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${nudge}${section('books', shelf())}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
 ${prefs.tip && recents.length ? `<div class="hint"><span>${t('hint')}</span>${btn('tip', 'x', t('closeTip'), '', 14)}</div>` : ''}`);
   st.showFiles(html);
   // Home stays in memory: coming back changes only the rows that are different.
@@ -214,7 +218,7 @@ const crumbs = n => { const out = []; for (let p = st.parentOf(n); p; p = st.par
 function noteScreen(n) {
   const isDb = !!n.db, isRow = !!st.live(n.parent)?.db;
   app.innerHTML = shell(`<div class="note ${isDb ? 'isdb' : ''} ${n.locked ? 'locked' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>${st.parentOf(n) ? `<nav class="path" aria-label="${t('path')}"><a href="#/">${t('home')}</a>${crumbs(n).map(x => `<a href="#/n/${x.id}">${x.icon ? esc(x.icon) + ' ' : ''}${esc(titleOf(x))}</a>`).join('')}</nav>` : ''}
-<div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div>${n.book ? '<div class="bkbox"></div>' : ''}${n.ch && !n.ch.part ? '<div class="chbox"></div>' : ''}${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div>${n.ch && !n.ch.part && !isScene(n) ? '<div class="bkbox scenes"></div>' : ''}<div class="inch"></div><div class="use"></div></article></div>
+<div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div><p class="wc"></p>${n.book ? '<div class="bkbox"></div>' : ''}${n.ch && !n.ch.part ? '<div class="chbox"></div>' : ''}${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div>${n.ch && !n.ch.part && !isScene(n) ? '<div class="bkbox scenes"></div>' : ''}<div class="inch"></div><div class="use"></div></article></div>
 <div class="bar" role="toolbar" aria-label="${t('add')}"></div></div>`);
   if (prefs.last !== n.id) { prefs.last = n.id; st.savePrefs(); }
   $('.path')?.scrollTo(1e4, 0);
@@ -225,6 +229,7 @@ function noteScreen(n) {
   function extra() {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
     const top = parent && st.parentOf(parent), who = top?.book && [top.book.people, top.book.places].includes(parent.id) ? links.filter(x => x.ch) : [];
+    $('.wc').textContent = prefs.count && !isDb ? count('words', (st.plain(n).match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu) || []).length) : '';
     $('.inch').innerHTML = who.length ? `<h2>${t('bk.in')}</h2>${who.map(x => `<a class="row" href="#/n/${x.id}">${ic('file-text', 20)}<span>${esc(titleOf(x))}</span></a>`).join('')}` : '';
     $('.crumb').innerHTML = `<b>${esc(titleOf(n))}</b><small>${parent ? esc(titleOf(parent)) : ic('lock-simple', 13) + t('private')}</small>`;
     $('.meta').innerHTML = tags.map(x => `<a href="#/search/${encodeURIComponent(x)}">#${esc(x)}</a>`).join('') + (links.length && !n.nolinks ? `<button data-n="links">${ic('link', 17)}${count('linked', links.length)}</button>` : '');
@@ -238,7 +243,7 @@ function noteScreen(n) {
     c.classList.toggle('st', !!n.sticker);
     $('.pgi').textContent = n.icon;
     $('.pgi').hidden = !n.icon;
-    $('.note').dataset.font = n.font;
+    $('.note').dataset.font = n.font || prefs.font; // a page's own font wins
     $('.note').classList.toggle('small', !!n.small);
     $('.note').classList.toggle('wide_', !!n.wide);
     st.showFiles(c);
@@ -251,6 +256,7 @@ function noteScreen(n) {
   if (n.locked) { title.readOnly = true; $('.pgi').disabled = true; if (isRow) $('.props').inert = true; }
   if (isDb) database($('.dbpage'), n.id, false);
   if (isRow) rowProps($('.props'), n.id);
+  $('.note').spellcheck = prefs.spell;
   const inBook = n.book ? n : n.ch ? bookOf(n) : null;
   if (inBook) startDay(inBook);
   if ($('.bkbox')) chapterList($('.bkbox'), n, go);
@@ -300,7 +306,7 @@ function noteMenu(n, changed) {
   const sw = (k, icon, label, on) => `<button class="row" data-l="${k}" role="switch" aria-checked="${!!on}">${ic(icon, 22)}<span>${t(label)}</span><i class="sw"></i></button>`;
   const flip_ = (k, b) => { const on = !n[k]; b.setAttribute('aria-checked', k === 'nolinks' ? !on : on); apply({ [k]: on }); };
   const options = sw('small', 'text-aa', 'smallText', n.small) + sw('wide', 'arrows-down-up', 'fullWidth', n.wide) + (n.db ? '' : sw('locked', 'lock-simple', 'lockPage', n.locked)) + sw('nolinks', 'link', 'backlinks', !n.nolinks);
-  const words = (`${n.title} ${st.plain(n)}`.match(/[\p{L}\p{N}]+/gu) || []).length;
+  const words = (st.plain(n).match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu) || []).length;
   layer(`<h1>${t('actions')}</h1>${fonts}${group(options)}${group(tools)}${group(row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + row('share', 'export', t('share')) + row('copy', 'clipboard', t('copyPage')) + row('dup', 'copy', t('duplicate')) + row('move', 'arrow-elbow-up-right', t('move')) + (st.live(n.parent)?.db ? row('asTemplate', 'file-plus', t('asTemplate')) : '') + row('del', 'trash', t('del'), 'data-bad'))}${group(row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover')) + row('path', 'folder', t('path')) + row('graph', 'graph', t('graph.see')))}<p class="words">${count('words', words)}</p>`, {
     act: {
       font: b => { press(b); apply({ font: b.dataset.id }); },
@@ -355,10 +361,10 @@ async function historySheet(n) {
   });
 }
 function exportSheet(n) {
-  let done = false;
-  const of = () => (n.book ? bookDoc(n, done) : n);
+  let done = prefs.onlyDone;
+  const of = () => (n.book ? bookDoc(n, done, prefs.author) : n);
   const run = f => () => shut(() => f(of()).catch(e => { console.error(e); toast(t('failed')); }));
-  layer(`<h1>${t(n.book ? 'bk.export' : 'export')}</h1>${n.book ? `<div class="ch">${choice('data-l="done"', 'check-square', t('bk.onlyDone'), { on: false, mark: 'sw' })}</div>` : ''}${group((n.book ? row('docx', 'file-text', 'Word') : '') + (n.db ? row('csv', 'table', 'CSV') : row('md', 'file-text', 'Markdown')) + row('html', 'code', 'HTML') + row('pdf', 'file', 'PDF'))}`, {
+  layer(`<h1>${t(n.book ? 'bk.export' : 'export')}</h1>${n.book ? `<div class="ch">${choice('data-l="done"', 'check-square', t('bk.onlyDone'), { on: done, mark: 'sw' })}</div>` : ''}${group((n.book ? row('docx', 'file-text', 'Word') : '') + (n.db ? row('csv', 'table', 'CSV') : row('md', 'file-text', 'Markdown')) + row('html', 'code', 'HTML') + row('pdf', 'file', 'PDF'))}`, {
     act: { done: b => { done = !done; b.setAttribute('aria-pressed', done); }, docx: run(exportDocx), csv: run(exportCsv), md: run(exportMarkdown), html: run(exportHtml), pdf: run(exportPdf) },
   });
 }
@@ -544,6 +550,7 @@ function trashScreen() {
 // ---- Settings: a short list of topics. Each one opens its own page; a wide screen shows both side by side.
 wideScreen.onchange = () => { const x = $('aside'); if (x) x.innerHTML = side(); if (!route()[0] && prefs.intro) render(); if (route()[0] === 'settings' && !$('#layer').classList.contains('on')) render(); };
 const THEME_NAMES = { system: 'automatic', light: 'light', dark: 'dark' };
+const STEPS = ['s', 'm', 'l'];
 function settingsScreen(id) {
   const wide = wideScreen.matches, names = { en: 'English', id: 'Indonesia' };
   const block = (title, body) => `<section class="blk">${title ? `<h2>${t(title)}</h2>` : ''}<div class="box_">${body}</div></section>`;
@@ -554,12 +561,20 @@ function settingsScreen(id) {
   const button = (a, i, k, about = '') => `<button class="row big" data-s="${a}">${ic(i, 22)}<span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span></button>`;
   const text = (k, label) => `<input class="in_" data-k="${k}" maxlength="40" value="${esc(prefs[k])}" aria-label="${t(label)}" placeholder="${t(label)}">`;
   const face = prefs.photo ? `<img data-file="${esc(prefs.photo)}" alt="">` : prefs.name ? `<b>${esc([...prefs.name][0].toUpperCase())}</b>` : mascot('normal', 30);
+  const sw = (k, icon, label) => choice(`data-s="flip" data-k="${k}"`, icon, t(label), { on: prefs[k], mark: 'sw' });
+  const steps = (k, label, words) => `<div class="set tall"><b>${t(label)}</b><div class="gline"><input type="range" min="0" max="2" step="1" data-k="${k}" data-r value="${STEPS.indexOf(prefs[k])}" aria-label="${t(label)}" aria-valuetext="${t(words[STEPS.indexOf(prefs[k])])}"><output>${t(words[STEPS.indexOf(prefs[k])])}</output></div></div>`;
   const pages = {
+    write: ['s.write', () => block('s.newBook', `${kindRows('data-s="kind"', prefs.kind)}${lengthPick('data-s="nogoal"', prefs.goal)}`)
+      + block('s.typing', `<div class="ch">${sw('count', 'hash', 's.count')}${sw('spell', 'check', 's.spell')}</div>`)
+      + block('s.page', tall('s.font', `<div class="ch" role="group" aria-label="${t('s.font')}">${st.FONTS.map(f => choice(`data-s="pick" data-k="font" data-id="${f}"`, 'text-aa', t('font.' + f), { on: f === prefs.font })).join('')}</div>`) + steps('width', 's.width', ['s.narrow', 'size.m', 's.wide']) + steps('lead', 's.lead', ['graph.tight', 'size.m', 'graph.loose']))],
+    out: ['export', () => block('', `<div class="set who">${text('author', 's.author')}</div>`)
+      + block('s.paper', `<div class="ch" role="group" aria-label="${t('s.paper')}">${[['a4', 'A4'], ['letter', 'Letter']].map(([v, label]) => choice(`data-s="pick" data-k="paper" data-id="${v}"`, 'file', label, { on: v === prefs.paper })).join('')}</div>`)
+      + block('', `<div class="ch">${sw('onlyDone', 'check-square', 'bk.onlyDone')}</div>`)],
     you: ['account', () => block('', `<div class="set who"><button class="face" data-s="photo" aria-label="${t('photoPick')}">${face}</button>${text('name', 'yourName')}</div>${prefs.photo ? `<button class="row" data-s="nophoto">${ic('x', 20)}<span>${t('photoDrop')}</span></button>` : ''}`) + block('syncH', `<div class="acct">${accountHtml()}</div>`)],
     look: ['appearance', () => `<div class="pv" aria-hidden="true"><b>${esc(greeting(prefs.name))}</b><div class="body">${pageHtml([{ t: 'todo', h: t('q.a'), done: true }, { t: 'todo', h: t('q.b') }])}</div><em>${t('new')}</em></div>` + block('', tall('theme', pick('theme', prefs.theme, Object.entries(THEME_NAMES).map(([k, v]) => [k, t(v)]))) + tall('accent', swatches('data-s="accent"')) + tall('textSize', pick('textSize', prefs.textSize, ['s', 'm', 'l'].map(x => [x, t('size.' + x)]))))],
     lang: ['langDates', () => block('', tall('language', pick('language', lang.now, Object.entries(names)))) + block('dates', line('dateStyle', `<select data-k="dateStyle" aria-label="${t('dateStyle')}">${[['auto', t('automatic')], ['dmy', '31/12/2026'], ['mdy', '12/31/2026'], ['ymd', '2026-12-31']].map(([v, label]) => `<option value="${v}" ${v === prefs.dates ? 'selected' : ''}>${label}</option>`).join('')}</select>`) + tall('weekStart', pick('weekStart', String(prefs.week), [['0', t('sunday')], ['1', t('monday')]])))],
     start: ['startSpace', () => block('startPage', `<div class="opn_">${[['home', 'house'], ['today', 'calendar-blank'], ['last', 'clock-counter-clockwise']].map(([k, i]) => `<button class="row big" data-s="pick" data-k="startPage" data-id="${k}" aria-pressed="${prefs.start === k}">${ic(i, 22)}<span><b>${t('start.' + k)}</b><small>${t('open.' + k)}</small></span><i class="tk">${ic('check', 15)}</i></button>`).join('')}</div>`) + block('spaceH', `<div class="set who"><button class="face" data-s="spaceIcon" aria-label="${t('changeIcon')}">${spaceMark()}</button>${text('space', 'spaceName')}</div>`)],
-    files: ['backupFiles', () => block('backupH', button('backup', 'download-simple', 'backup', 'backup.d') + button('restoreB', 'upload-simple', 'restoreB', 'restoreB.d')) + block('transfer', button('import', 'upload-simple', 'importPages', 'importPages.d') + button('exportAll', 'download-simple', 'exportAll', 'exportAll.d')) + `<p class="lead use2"></p>`],
+    files: ['backupFiles', () => block('backupH', button('backup', 'download-simple', 'backup', 'backup.d') + button('restoreB', 'upload-simple', 'restoreB', 'restoreB.d')) + block('transfer', button('import', 'upload-simple', 'importPages', 'importPages.d') + button('exportAll', 'download-simple', 'exportAll', 'exportAll.d')) + block('', `<div class="ch">${sw('remind', 'clock-counter-clockwise', 's.remind')}</div><p class="say">${prefs.backedUp ? t('s.last', { d: st.dateText(Date.parse(prefs.backedUp + 'T00:00Z'), lang.now, true) }) : t('s.never')}</p>`) + `<p class="lead use2"></p>`],
     help: ['help', () => block('', button('howto', 'lightbulb', 'howto') + button('news', 'star', 'news') + button('intro', 'arrow-counter-clockwise', 'intro'))],
     privacy: ['privacyLic', () => block('privacy', `<p class="say">${t('privacyText')}</p>`) + block('offline', `<p class="say">${t('offlineAll')}</p>`) + block('licencesH', `<p class="say">${t('licences')}</p>`)],
   };
@@ -567,6 +582,7 @@ function settingsScreen(id) {
   const link = (k, i, title, now = '') => `<button class="row" data-s="${k === 'trash' ? 'trash' : 'open'}" data-id="${k}" ${open === k ? 'aria-current="page"' : ''}>${ic(i, 22)}<span>${t(title)}</span><small>${esc(now)}</small>${ic('caret-right', 15)}</button>`;
   const binned = [...notes.values()].filter(n => n.deleted && notes.get(n.parent)?.deleted !== n.deleted).length;
   const list = () => `<section class="blk"><div class="box_"><button class="row me" data-s="open" data-id="you" ${open === 'you' ? 'aria-current="page"' : ''}><i class="face">${face}</i><span><b>${esc(prefs.name || t('yourName'))}</b><small>${esc(sync.status.email || t('syncOff'))}</small></span>${ic('caret-right', 15)}</button></div></section>`
+    + block('books', link('write', 'pencil-simple-line', 's.write') + link('out', 'export', 'export'))
     + block('personalise', link('look', 'palette', 'appearance', `${t(THEME_NAMES[prefs.theme])}, ${t('a.' + (prefs.accent || 'ink'))}`) + link('lang', 'globe', 'langDates', names[lang.now]) + link('start', 'house', 'startSpace', t('start.' + prefs.start)))
     + block('yourData', link('files', 'download-simple', 'backupFiles') + link('trash', 'trash', 'trash', binned || ''))
     + block('about', link('help', 'lightbulb', 'help') + link('privacy', 'lock-simple', 'privacyLic'))
@@ -577,10 +593,20 @@ function settingsScreen(id) {
   settingsScreen.at = open;
   app.innerHTML = shell(wide ? `<div class="plain settings two"><div class="col">${head('settings')}${list()}</div><div class="col"><h1>${t(pages[open][0])}</h1>${page()}</div></div>` : `<div class="scroll plain settings">${open ? head(pages[open][0]) + page() : head('settings') + list()}</div>`);
   st.showFiles(app);
+  const none = $('.settings .len') && wireLength($('.settings'), v => { prefs.goal = v; st.savePrefs(); });
   document.querySelectorAll('.settings, .settings .col').forEach((x, i) => { x.scrollTop = at[i] || 0; });
   if (open === 'files') st.usage().then(s => { const p = $('.use2'); if (p) p.textContent = t('usage', { n: st.alive().length, s: new Intl.NumberFormat(lang.now, { maximumFractionDigits: 1 }).format(s / 1e6) }); });
   const keep = () => st.savePrefs(), root = $('.settings');
-  root.oninput = e => { const { k } = e.target.dataset; if (k === 'name' || k === 'space') { prefs[k] = e.target.value.trim(); keep(); } };
+  root.oninput = e => {
+    const el = e.target, { k } = el.dataset;
+    if (k === 'name' || k === 'space' || k === 'author') { prefs[k] = el.value.trim(); keep(); }
+    if ('r' in el.dataset) {
+      prefs[k] = STEPS[el.value];
+      const word = t((k === 'width' ? ['s.narrow', 'size.m', 's.wide'] : ['graph.tight', 'size.m', 'graph.loose'])[el.value]);
+      el.setAttribute('aria-valuetext', word); el.nextElementSibling.textContent = word;
+      paint(); keep();
+    }
+  };
   root.onchange = e => {
     const { k } = e.target.dataset;
     if (k === 'dateStyle') { prefs.dates = e.target.value; keep(); }
@@ -599,13 +625,16 @@ function settingsScreen(id) {
     }
     if (a === 'pick') {
       const { k } = b.dataset;
-      if (k === 'theme' || k === 'textSize') prefs[k] = v;
+      if (['theme', 'textSize', 'font', 'paper'].includes(k)) prefs[k] = v;
       if (k === 'startPage') prefs.start = v;
       if (k === 'weekStart') prefs.week = +v;
       if (k === 'language') setLang(prefs.lang = v);
       press(b); paint(); keep();
       if (k === 'language' || wide) render();
     }
+    if (a === 'flip') { const { k } = b.dataset; prefs[k] = !prefs[k]; b.setAttribute('aria-pressed', prefs[k]); keep(); }
+    if (a === 'kind') { prefs.kind = v; press(b); keep(); }
+    if (a === 'nogoal') none();
     if (a === 'accent') { prefs.accent = v; press(b); paint(); keep(); if (wide) render(); }
     if (a === 'photo') ownCover(c => { prefs.photo = c.slice(5); keep(); render(); });
     if (a === 'nophoto') { prefs.photo = ''; keep(); render(); }
@@ -621,7 +650,8 @@ function settingsScreen(id) {
     if (a === 'erase') confirmSheet(t('erase.q'), t('erase.w'), t('erase.y'), async () => { await sync.signOut(); await st.eraseAll(); go('#/', true); toast(t('erased')); });
   };
 }
-window.backupDone = ok => toast(t(ok ? 'backupSaved' : 'failed')); // called by the Android app
+const backedUp = () => { prefs.backedUp = localDay(); st.savePrefs(); if (route()[1] === 'files') render(); };
+window.backupDone = ok => { if (ok) backedUp(); toast(t(ok ? 'backupSaved' : 'failed')); }; // called by the Android app
 window.fileSaved = ok => toast(t(ok ? 'fileSaved' : 'failed'));
 async function saveBackup() {
   const name = `notti-${localDay()}.json`;
@@ -636,6 +666,7 @@ async function saveBackup() {
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(parts, { type: 'application/json' })), download: name });
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+    backedUp();
     toast(t('backupSaved'));
   } catch (e) { console.error(e); toast(t('failed')); }
 }
