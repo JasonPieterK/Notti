@@ -2,7 +2,7 @@
 
 A free note app for beginners. Notes work offline.
 
-Status: Android test app 0.8.0.
+Status: Android test app 0.9.0.
 
 - `app/web/`: the app itself, plain HTML, CSS and JavaScript
 - `app/core/`: the search core in Rust. `sh app/build.sh` builds it into the app
