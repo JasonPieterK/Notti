@@ -189,7 +189,7 @@ export function parentOf(n) {
   for (let p = first; p; p = live(p.parent)) { if (seen.has(p.id)) return null; seen.add(p.id); }
   return first;
 }
-export const childrenOf = id => [...notes.values()].filter(n => !n.deleted && n.parent === id && parentOf(n)).sort((a, b) => a.created - b.created);
+export const childrenOf = id => [...notes.values()].filter(n => !n.deleted && n.parent === id && parentOf(n)).sort((a, b) => (a.ch?.o ?? a.created) - (b.ch?.o ?? b.created)); // chapters first, in book order
 /** Every page inside a page, deleted ones too. */
 export function inside(id) {
   const out = [], seen = new Set([id]);
@@ -240,7 +240,7 @@ export async function duplicate(n, title, parent = n.parent, seen = new Set(), t
     const child = (b.t === 'page' || b.t === 'db') && live(b.n);
     if (child && child.parent === n.id && !seen.has(child.id)) x.blocks[i] = { ...b, n: (await duplicate(child, child.title, x.id, seen, tpl)).id };
   }
-  if (n.db) for (const row of childrenOf(n.id)) if (!seen.has(row.id)) await duplicate(row, row.title, x.id, seen, tpl);
+  if (n.db || n.book) for (const row of childrenOf(n.id)) if (!seen.has(row.id)) await duplicate(row, row.title, x.id, seen, tpl);
   await saveNote(x);
   return x;
 }
@@ -261,7 +261,7 @@ async function foldersToPages(list) {
   await savePrefs();
 }
 
-export const isBlank = n => !n.db && !n.vals && !n.icon && !n.cover && !n.sticker && (!n.title.trim() || !!n.day) && !plain(n).trim() && n.blocks.every(b => TYPES.includes(b.t) || b.t === 'hr' || b.t === 'table' || (b.t === 'code' && !b.s));
+export const isBlank = n => !n.db && !n.book && !n.ch && !n.vals && !n.icon && !n.cover && !n.sticker && (!n.title.trim() || !!n.day) && !plain(n).trim() && n.blocks.every(b => TYPES.includes(b.t) || b.t === 'hr' || b.t === 'table' || (b.t === 'code' && !b.s));
 export const backlinks = id => alive().filter(n => n.id !== id && n.blocks.some(b => b.h?.includes(`data-note="${id}"`) || b.r?.some(r => r.some(c => c.includes(`data-note="${id}"`)))));
 
 // ---- Photos and recordings
@@ -377,6 +377,8 @@ export function fixNote(n) {
   const blocks = n.blocks.map(fixBlock).filter(Boolean);
   const cover = str(n.cover, 80), [kind, ref] = cover.split(':');
   return newNote({
+    ...(n.book && { book: { type: n.book.type === 'nonfiction' ? 'nonfiction' : 'fiction', goal: Math.max(0, num(n.book.goal)) } }),
+    ...(n.ch && { ch: { s: ['idea', 'draft', 'revise', 'done'].includes(n.ch.s) ? n.ch.s : 'idea', sum: str(n.ch.sum, 300), o: num(n.ch.o) } }),
     ...(n.tpl && typeof n.tpl === 'string' && { tpl: n.tpl.slice(0, 200) }),
     ...(n.db && typeof n.db === 'object' && { db: fixDb(n.db) }), ...(n.vals && typeof n.vals === 'object' && { vals: fixVals(n.vals) }),
     id: n.id, title: str(n.title, 500), blocks: blocks.length ? blocks : [{ t: 'text', h: '' }],

@@ -9,6 +9,7 @@ import { AFTER, quiet, leaving, arrive, marks, glide, cascade } from './motion.j
 import { cut, follow } from './long.js';
 import { morph, parts } from './morph.js';
 import { mascot, wake, hop } from './mascot.js';
+import { shelf, newBook, chapterList, chapterHead } from './book.js';
 import { intro, swatches, greeting } from './intro.js';
 import * as sync from './sync.js';
 import { openGraph, freshGraph } from './graph.js';
@@ -76,7 +77,7 @@ function draw() {
   const [page, id] = route();
   if (page || !prefs.intro || wideScreen.matches) { homeMain.on = false; homeMain.classList.add('away'); }
   if (!prefs.intro) homeMain.replaceChildren();
-  if (!prefs.intro) return intro({ app, paint, depth, make: makePage, done: welcome });
+  if (!prefs.intro) return intro({ app, paint, depth, done: welcome });
   if (page === 'n' && st.live(id)) return noteScreen(notes.get(id));
   if (page === 'search') return searchScreen(decodeURIComponent(id || ''));
   if (page === 'settings') return settingsScreen(id);
@@ -102,6 +103,7 @@ $('#app').addEventListener('click', e => {
 const actions = {
   back, home: () => go('#/'), gallery: () => go('#/templates'), inbox: () => go('#/inbox'), search: () => go('#/search'),
   new: () => create(),
+  book: () => newBook(b => go('#/n/' + b.id)),
   space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('graph', 'graph', t('graph'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
     act: { today: () => shut(today), templates: () => shut(() => go('#/templates')), graph: () => shut(() => { freshGraph(); go('#/graph'); }), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
   }),
@@ -164,7 +166,7 @@ function homeScreen() {
   const recents = listed().sort((a, b) => b.updated - a.updated).slice(0, 10);
   if (prefs.tip && recents.length) tipTime ||= setTimeout(() => { tipTime = 0; prefs.tip = false; st.savePrefs(); $('.hint')?.remove(); }, 6000);
   const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1>`, empty = `<div class="calm first"><h1>${t('e.title')}</h1><p>${t('e.sub')}</p><button class="lnk" data-a="gallery">${t('templates')}</button></div><div class="peek_">${mascot('look', 150, 'peek')}</div>`;
-  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
+  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${section('books', shelf())}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
 ${prefs.tip && recents.length ? `<div class="hint"><span>${t('hint')}</span>${btn('tip', 'x', t('closeTip'), '', 14)}</div>` : ''}`);
   st.showFiles(html);
   // Home stays in memory: coming back changes only the rows that are different.
@@ -196,7 +198,7 @@ const crumbs = n => { const out = []; for (let p = st.parentOf(n); p; p = st.par
 function noteScreen(n) {
   const isDb = !!n.db, isRow = !!st.live(n.parent)?.db;
   app.innerHTML = shell(`<div class="note ${isDb ? 'isdb' : ''} ${n.locked ? 'locked' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>${st.parentOf(n) ? `<nav class="path" aria-label="${t('path')}"><a href="#/">${t('home')}</a>${crumbs(n).map(x => `<a href="#/n/${x.id}">${x.icon ? esc(x.icon) + ' ' : ''}${esc(titleOf(x))}</a>`).join('')}</nav>` : ''}
-<div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div>${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div><div class="use"></div></article></div>
+<div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div>${n.book ? '<div class="bkbox"></div>' : ''}${n.ch ? '<div class="chbox"></div>' : ''}${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div><div class="use"></div></article></div>
 <div class="bar" role="toolbar" aria-label="${t('add')}"></div></div>`);
   if (prefs.last !== n.id) { prefs.last = n.id; st.savePrefs(); }
   $('.path')?.scrollTo(1e4, 0);
@@ -208,7 +210,7 @@ function noteScreen(n) {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
     $('.crumb').innerHTML = `<b>${esc(titleOf(n))}</b><small>${parent ? esc(titleOf(parent)) : ic('lock-simple', 13) + t('private')}</small>`;
     $('.meta').innerHTML = tags.map(x => `<a href="#/search/${encodeURIComponent(x)}">#${esc(x)}</a>`).join('') + (links.length && !n.nolinks ? `<button data-n="links">${ic('link', 17)}${count('linked', links.length)}</button>` : '');
-    $('.use').innerHTML = isDb || isRow || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="chips">${suggested().map(x => `<button data-n="use" data-id="${x.id}"><i class="emo">${x.icon}</i>${esc(inLang(x.title))}</button>`).join('')}<button data-n="db">${t('db')}</button><button data-n="templates">${t('moreTemplates')}</button></div>`;
+    $('.use').innerHTML = isDb || isRow || n.book || n.ch || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="tcs">${suggested().map(x => built(x, `data-n="use" data-id="${x.id}"`)).join('')}</div><div class="chips"><button data-n="db">${t('db')}</button><button data-n="templates">${t('moreTemplates')}</button></div>`;
   }
   function look() {
     const c = $('.cov');
@@ -231,6 +233,8 @@ function noteScreen(n) {
   if (n.locked) { title.readOnly = true; $('.pgi').disabled = true; if (isRow) $('.props').inert = true; }
   if (isDb) database($('.dbpage'), n.id, false);
   if (isRow) rowProps($('.props'), n.id);
+  if (n.book) chapterList($('.bkbox'), n, go);
+  if (n.ch) chapterHead($('.chbox'), n, n.locked);
   title.oninput = () => { n.title = title.value.replace(/\n/g, ' '); size(); touch(); };
   title.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ed.focus(); } };
   $('.note').onclick = e => {
@@ -361,15 +365,16 @@ function pageHtml(blocks) {
 }
 const insideOf = (built, own, max) => built?.db ? sampleTable(built.db, built.rows, lang.now === 'id' ? 1 : 0) : pageHtml((built ? fromTemplate(built) : own).blocks.slice(0, max));
 let only = ''; // the group on show
+/** A template as a small picture of its page, with its name under it. */
+const card = (id, icon, name, colour, inner, attrs = `data-t_="${esc(id)}" data-key="${esc(id)}"`) => `<button class="tc" ${attrs} data-tone="${colour}" aria-label="${esc(name)}"><span class="mini" aria-hidden="true"><span class="body">${inner}</span></span><b>${icon}<span>${esc(name)}</span></b></button>`;
+const built = (x, attrs) => card(x.id, `<i class="emo">${x.icon}</i>`, inLang(x.title), GROUPS[x.group], insideOf(x, null, 5), attrs);
 function templatesScreen() {
-  const card = (id, icon, name, colour, inner) => `<button class="tc" data-t_="${esc(id)}" data-key="${esc(id)}" data-tone="${colour}" aria-label="${esc(name)}"><span class="mini" aria-hidden="true"><span class="body">${inner}</span></span><b>${icon}<span>${esc(name)}</span></b></button>`;
-  const built = x => card(x.id, `<i class="emo">${x.icon}</i>`, inLang(x.title), GROUPS[x.group], insideOf(x, null, 5));
   const mine = st.ownTemplates(), you = forYou(prefs.uses).slice(0, 6), groups = Object.keys(GROUPS);
   const part = (title, cards, c = '') => `<section class="tgr"><h2>${title}</h2><div class="tcs ${c}">${cards.join('')}</div></section>`;
   const list = all => {
     const own = mine.length ? part(t('yourTemplates'), mine.map(n => card(n.id, pageIcon(n), n.tpl, tone(n.id), n.db ? '' : insideOf(null, n, 5)))) : '';
-    if (only) return part(t('tg.' + only), TEMPLATES.filter(x => x.group === only).map(built));
-    return (you.length ? part(t('forYou'), you.map(built), 'side') : '') + own + (all ? groups : groups.slice(0, 1)).map(g => part(t('tg.' + g), TEMPLATES.filter(x => x.group === g).map(built))).join('') + (mine.length || !all ? '' : `<p class="lead">${t('noOwnTemplates')}</p>`);
+    if (only) return part(t('tg.' + only), TEMPLATES.filter(x => x.group === only).map(x => built(x)));
+    return (you.length ? part(t('forYou'), you.map(x => built(x)), 'side') : '') + own + (all ? groups : groups.slice(0, 1)).map(g => part(t('tg.' + g), TEMPLATES.filter(x => x.group === g).map(x => built(x)))).join('') + (mine.length || !all ? '' : `<p class="lead">${t('noOwnTemplates')}</p>`);
   };
   const whole = quiet() || wideScreen.matches; // on a phone the lower groups come after the slide
   app.innerHTML = shell(`<div class="scroll plain gal"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('templates')}</h1></header><div class="chips flt_" role="group">${['', ...groups].map(g => `<button data-g="${g}" aria-pressed="${g === only}">${t(g ? 'tg.' + g : 'all')}</button>`).join('')}</div><div class="tl__">${list(whole)}</div></div>`);
@@ -621,7 +626,7 @@ function welcome() {
     $('.hi')?.insertAdjacentHTML('afterend', `<p class="rdy">${t('ready')}</p>`);
     const m = $('.born .masc');
     if (m) { if (!quiet()) setTimeout(() => hop(m), 250); wake(m, quiet()); }
-    cascade([...box.querySelectorAll('.hi,.rdy,[data-key]')].filter(x => x.offsetWidth), { y: 18, step: 70, wait: 300 });
+    cascade([...box.querySelectorAll('.hi,.rdy,[data-key]')].filter(x => x.offsetWidth), { y: 18, step: 40, wait: 300 });
   };
   if (!d) return show();
   welcome.then = show;

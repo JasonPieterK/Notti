@@ -33,7 +33,7 @@ try {
     assert.ok((await p.evaluate(() => { const m = document.querySelector('.yb .masc'); m.dispatchEvent(new MouseEvent('click', { bubbles: true })); return m.getAnimations().length; })) > 0);
   });
   await step('introduction and Home builds itself', async () => {
-    await tap('Get started'); await p.locator('.nm').fill('Mia'); await tap('Continue'); await tap('Study'); await tap('Continue'); await tap('Biology'); await tap('Continue'); await p.locator('.wr').fill('Call Ana'); await tap('Save note');
+    await tap('Get started'); await p.locator('.nm').fill('Mia'); await tap('Continue'); await p.locator('.bt').fill('Salt'); await tap('Continue'); await tap('Create book');
     await p.locator('.born').waitFor(); await p.waitForTimeout(550); await shot('m4-born-half'); await p.waitForTimeout(1300); await shot('m5-born');
     assert.equal(await p.evaluate(() => [...document.querySelectorAll('.home [data-key]')].filter(x => x.offsetWidth && getComputedStyle(x).opacity !== '1').length), 0);
   });

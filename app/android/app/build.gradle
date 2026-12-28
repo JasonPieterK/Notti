@@ -7,8 +7,8 @@ android {
         applicationId 'app.notti'
         minSdk 26
         targetSdk 36
-        versionCode 12
-        versionName '0.10.0'
+        versionCode 14
+        versionName '0.11.0'
     }
     signingConfigs {
         // Test key only. It is public, so a store build must use another key.
