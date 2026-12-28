@@ -34,20 +34,30 @@ try {
     await tap('Indonesia'); await p.getByText('Catat sekarang.').waitFor(); await tap('English');
 await tap('Get started');
     await p.locator('.nm').fill('Mia <b>'); await shot('02-name'); await tap('Continue');
-    await p.getByText('What is Notti for, Mia <b>?').waitFor(); await tap('Study'); await tap('Trips'); await tap('Journal'); await shot('02-uses'); await tap('Continue');
-    assert.equal(await p.locator('.qs').count(), 2, 'at most two questions');
-    await tap('Biology'); await tap('Maths'); await tap('Maths'); await p.locator('.own .field').first().fill('Chemistry <i>'); await p.keyboard.press('Enter');
-    await p.locator('.own .field').last().fill('Kyoto'); await shot('02-more');
-    await tap('Continue');
-    await p.goBack(); await p.getByText('Which subjects?').waitFor(); await tap('Kyoto'); await tap('Kyoto').catch(() => {}); // a word can be taken out
-    await p.locator('.own .field').last().fill('Kyoto'); await tap('Continue');
-    await p.locator('.wr').fill('Eggs and shallots for Sunday'); await shot('03-first-note');
-    await p.waitForTimeout(100); await p.reload(); // a closed app keeps the text
-    assert.equal(await p.locator('.wr').inputValue(), 'Eggs and shallots for Sunday');
-    await tap('Save note'); await p.locator('.hi', { hasText: 'Mia <b>' }).waitFor();
-    // Study with two subjects, Trips with Kyoto, Journal with its usual page, and the note
-    assert.deepEqual(await p.locator('.phone .tr a span').allInnerTexts(), ['Study', 'Biology', 'Chemistry <i>', 'Trips', 'Kyoto', 'Journal', 'Daily journal', 'Eggs and shallots for Sunday']);
-    await shot('05-home');
+    await p.locator('.bt').fill('The Salt <Road>'); await tap('Non-fiction'); await tap('Fiction'); await shot('02-book'); await tap('Continue');
+    await tap('90,000 words'); await p.goBack(); await p.getByText('What are you writing?').waitFor(); assert.equal(await p.locator('.bt').inputValue(), 'The Salt <Road>');
+    await tap('Continue'); await p.reload(); await p.getByText('How long will it be?').waitFor(); await shot('02-length'); // a closed app keeps the answers
+    await tap('Create book'); await p.locator('.hi', { hasText: 'Mia <b>' }).waitFor();
+    await p.locator('.bkc b', { hasText: 'The Salt <Road>' }).waitFor(); await shot('05-home');
+    assert.deepEqual(await p.locator('.phone .tr a span').allInnerTexts(), ['The Salt <Road>', 'Chapter 1', 'Chapter 2', 'Chapter 3', 'Characters', 'World']);
+  });
+  await step('book: chapters, order, status', async () => {
+    const names = () => p.locator('.chl b').allInnerTexts();
+    await p.locator('.bkc a').first().click(); await p.locator('.chl li').nth(2).waitFor(); await shot('05-book');
+    await p.locator('.bkbox [data-add]').click(); assert.deepEqual(await names(), ['Chapter 1', 'Chapter 2', 'Chapter 3', 'Chapter 4']);
+    await p.getByRole('button', { name: 'Move Chapter 4' }).press('ArrowUp'); assert.deepEqual(await names(), ['Chapter 1', 'Chapter 2', 'Chapter 4', 'Chapter 3']);
+    const a = await p.locator('.grip').nth(3).boundingBox(), z = await p.locator('.grip').first().boundingBox();
+    await p.mouse.move(a.x + 20, a.y + 20); await p.mouse.down(); await p.mouse.move(z.x + 20, z.y + 4, { steps: 8 }); await p.mouse.up();
+    assert.deepEqual(await names(), ['Chapter 3', 'Chapter 1', 'Chapter 2', 'Chapter 4']);
+    await p.locator('.chl a').first().click(); await p.locator('.chbox').waitFor();
+    await tap('Draft'); await p.locator('.chbox .sum').fill('Ana <leaves> home'); await p.locator('.body .b').first().click(); await p.keyboard.type('The road was white with salt');
+    await shot('05-chapter'); await p.waitForTimeout(900); await p.reload(); await p.locator('.chbox').waitFor();
+    assert.equal(await p.locator('.chbox .sum').inputValue(), 'Ana <leaves> home'); assert.equal(await p.locator('.chbox [aria-pressed=true]').innerText(), 'Draft');
+    await back(); await p.locator('.chl li').first().waitFor(); assert.deepEqual(await names(), ['Chapter 3', 'Chapter 1', 'Chapter 2', 'Chapter 4']);
+    assert.match(await p.locator('.bkh small').innerText(), /^6 of 90,000 words$/); assert.match(await p.locator('.chl li').first().innerText(), /Ana <leaves> home[\s\S]*Draft/);
+    await back(); await p.locator('.bkc .go', { hasText: 'Chapter 3' }).waitFor();
+    // the note the later steps search for and link to
+    await p.locator('.dock').getByRole('button', { name: 'New page' }).click(); await p.keyboard.type('Eggs and shallots for Sunday'); await p.waitForTimeout(500); await back(); await p.locator('.home').waitFor();
   });
   await step('editor', async () => {
     await p.locator('.dock').getByRole('button', { name: 'New page' }).click(); await shot('06-new');
