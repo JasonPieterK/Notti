@@ -28,7 +28,7 @@ const name = `notti-test-${port}`;
 const php = PHP ? spawn('docker', ['run', '--rm', '--name', name, '--network', 'host', '-v', `${box}:/srv`, PHP, 'php', ...args], { stdio: 'ignore' }) : spawn('php', args, { stdio: 'ignore' });
 const API = `http://127.0.0.1:${port}`;
 for (let i = 0; ; i++) { try { await fetch(API); break; } catch (e) { if (i > 100) throw e; await new Promise(ok => setTimeout(ok, 100)); } }
-const sql = q => { const db = new DatabaseSync(join(box, 'data/notti.db'), { readOnly: true }); try { return db.prepare(q).all(); } finally { db.close(); } };
+const sql = q => { const db = new DatabaseSync(join(box, 'data/notti.db'), { readOnly: true, timeout: 5000 }); try { return db.prepare(q).all(); } finally { db.close(); } };
 const count = table => sql(`SELECT COUNT(*) AS n FROM ${table}`)[0].n;
 const stored = async () => (await Promise.all((await readdir(join(box, 'data'), { recursive: true, withFileTypes: true })).filter(f => f.isFile()).map(f => readFile(join(f.parentPath, f.name), 'latin1')))).join('\n');
 const uploads = async () => (await readdir(join(box, 'data/files'), { recursive: true, withFileTypes: true })).filter(f => f.isFile()).length;

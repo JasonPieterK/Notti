@@ -15,11 +15,19 @@ export const FONTS = ['', 'serif', 'mono'];
 // `folders` is only read to turn the folders of version 0.1 into pages.
 export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, name: '', photo: '', space: '', spaceIcon: '', dates: 'auto', textSize: 'm', start: 'home', last: '', accent: '', uses: [], graph: {}, intro: false, tip: false, ob: null };
 export const events = { failed: () => {}, saved: () => {} };
+// Making a date writer is slow, so each one is made once. A phone can change its time zone while the app is in the background.
+const writers = new Map;
+globalThis.document?.addEventListener('visibilitychange', () => writers.clear());
+export function dateWriter(lang, o) {
+  const k = lang + JSON.stringify(o);
+  if (!writers.has(k)) writers.set(k, new Intl.DateTimeFormat(lang, o));
+  return writers.get(k);
+}
 /** A date the way the person chose in Settings. `utc` for plain days such as 2026-04-20. */
 export function dateText(ms, lang, utc = false) {
   const zone = utc ? { timeZone: 'UTC' } : {};
-  if (prefs.dates === 'auto') return new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', year: 'numeric', ...zone }).format(ms);
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', ...zone }).formatToParts(ms).map(x => [x.type, x.value]));
+  if (prefs.dates === 'auto') return dateWriter(lang, { day: 'numeric', month: 'short', year: 'numeric', ...zone }).format(ms);
+  const p = Object.fromEntries(dateWriter('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', ...zone }).formatToParts(ms).map(x => [x.type, x.value]));
   return prefs.dates === 'ymd' ? `${p.year}-${p.month}-${p.day}` : prefs.dates === 'mdy' ? `${p.month}/${p.day}/${p.year}` : `${p.day}/${p.month}/${p.year}`;
 }
 export const uid = () => crypto.randomUUID();

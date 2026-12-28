@@ -6,6 +6,7 @@ import { drawing } from './draw.js';
 import { databaseView, rowProps, chooseKind, makeDatabase, fillRows, sampleTable } from './dbview.js';
 import { GROUPS, TEMPLATES, blocksOf, templateOf, forYou } from './templates.js';
 import { quiet, leaving, arrive, marks, glide, cascade } from './motion.js';
+import { cut, follow } from './long.js';
 import { mascot, wake, hop } from './mascot.js';
 import { intro, swatches, greeting } from './intro.js';
 import * as sync from './sync.js';
@@ -82,8 +83,11 @@ function draw() {
   if (page === 'inbox') return inboxScreen();
   homeScreen();
 }
+const wideScreen = matchMedia('(min-width:900px)');
 const btn = (a, icon, label, c = '', size = 22, extra = '') => `<button class="${c}" data-a="${a}" aria-label="${esc(label)}" ${extra}>${ic(icon, size)}</button>`;
-const shell = main => `<div class="shell"><aside>${tabs()}<button class="row" data-a="search">${ic('magnifying-glass', 20)}<span>${t('search')}</span></button><button class="row" data-a="new">${ic('note-pencil', 20)}<span>${t('new')}</span></button>${sections()}</aside><main>${main}</main></div>`;
+// Phones do not show the side list, so they do not build it.
+const side = () => wideScreen.matches ? `${tabs()}<button class="row" data-a="search">${ic('magnifying-glass', 20)}<span>${t('search')}</span></button><button class="row" data-a="new">${ic('note-pencil', 20)}<span>${t('new')}</span></button>${sections()}` : '';
+const shell = main => `<div class="shell"><aside>${side()}</aside><main>${main}</main></div>`;
 
 // One click handler for the page. A button names its action in data-a.
 app.addEventListener('click', e => {
@@ -174,9 +178,11 @@ const sticker = s => `<img class="stk" src="stickers/${esc(s)}.svg" alt="">`;
 const crumbs = n => { const out = []; for (let p = st.parentOf(n); p; p = st.parentOf(p)) out.unshift(p); return out; };
 function noteScreen(n) {
   const isDb = !!n.db, isRow = !!st.live(n.parent)?.db;
-  app.innerHTML = shell(`<div class="note ${isDb ? 'isdb' : ''} ${n.locked ? 'locked' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>${st.parentOf(n) ? `<nav class="path" aria-label="${t('path')}"><a href="#/">${t('home')}</a>${crumbs(n).map(x => `<a href="#/n/${x.id}">${x.icon ? esc(x.icon) + ' ' : ''}${esc(titleOf(x))}</a>`).join('')}</nav>` : ''}
+  app.innerHTML = shell(`<div class="note ${quiet() || wideScreen.matches ? '' : 'opening'} ${isDb ? 'isdb' : ''} ${n.locked ? 'locked' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>${st.parentOf(n) ? `<nav class="path" aria-label="${t('path')}"><a href="#/">${t('home')}</a>${crumbs(n).map(x => `<a href="#/n/${x.id}">${x.icon ? esc(x.icon) + ' ' : ''}${esc(titleOf(x))}</a>`).join('')}</nav>` : ''}
 <div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div>${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div><div class="use"></div></article></div>
 <div class="bar" role="toolbar" aria-label="${t('add')}"></div></div>`);
+  const page = $('.note');
+  setTimeout(() => page.classList.remove('opening'), 380); // the lines below the screen come after the slide
   if (prefs.last !== n.id) { prefs.last = n.id; st.savePrefs(); }
   $('.path')?.scrollTo(1e4, 0);
   const title = $('.title'), size = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
@@ -345,19 +351,28 @@ function templatesScreen() {
   const built = x => card(x.id, `<i class="emo">${x.icon}</i>`, inLang(x.title), GROUPS[x.group], insideOf(x, null, 5));
   const mine = st.ownTemplates(), you = forYou(prefs.uses).slice(0, 6), groups = Object.keys(GROUPS);
   const part = (title, cards, c = '') => `<section class="tgr"><h2>${title}</h2><div class="tcs ${c}">${cards.join('')}</div></section>`;
-  const list = () => {
+  const list = all => {
     const own = mine.length ? part(t('yourTemplates'), mine.map(n => card(n.id, pageIcon(n), n.tpl, tone(n.id), n.db ? '' : insideOf(null, n, 5)))) : '';
     if (only) return part(t('tg.' + only), TEMPLATES.filter(x => x.group === only).map(built));
-    return (you.length ? part(t('forYou'), you.map(built), 'side') : '') + own + groups.map(g => part(t('tg.' + g), TEMPLATES.filter(x => x.group === g).map(built))).join('') + (mine.length ? '' : `<p class="lead">${t('noOwnTemplates')}</p>`);
+    return (you.length ? part(t('forYou'), you.map(built), 'side') : '') + own + (all ? groups : groups.slice(0, 1)).map(g => part(t('tg.' + g), TEMPLATES.filter(x => x.group === g).map(built))).join('') + (mine.length || !all ? '' : `<p class="lead">${t('noOwnTemplates')}</p>`);
   };
-  app.innerHTML = shell(`<div class="scroll plain gal"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('templates')}</h1></header><div class="chips flt_" role="group">${['', ...groups].map(g => `<button data-g="${g}" aria-pressed="${g === only}">${t(g ? 'tg.' + g : 'all')}</button>`).join('')}</div><div class="tl__">${list()}</div></div>`);
+  const whole = quiet() || wideScreen.matches; // on a phone the lower groups come after the slide
+  app.innerHTML = shell(`<div class="scroll plain gal"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('templates')}</h1></header><div class="chips flt_" role="group">${['', ...groups].map(g => `<button data-g="${g}" aria-pressed="${g === only}">${t(g ? 'tg.' + g : 'all')}</button>`).join('')}</div><div class="tl__">${list(whole)}</div></div>`);
+  const box = $('.tl__');
+  if (!whole && !only) setTimeout(() => {
+    if (!box.isConnected || only) return;
+    const more = document.createElement('template'), have = box.querySelectorAll('.tgr').length;
+    more.innerHTML = list(true);
+    const rest = [...more.content.children].slice(have), next = () => { if (!box.isConnected || only || !rest.length) return; box.append(rest.shift()); setTimeout(next, 40); };
+    next();
+  }, 360);
   $('.scroll').onclick = e => {
     const g = e.target.closest('[data-g]');
     if (g) {
       only = g.dataset.g;
       $('.flt_').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === g));
       g.scrollIntoView({ block: 'nearest', inline: 'center', behavior: quiet() ? 'auto' : 'smooth' });
-      $('.tl__').innerHTML = list();
+      $('.tl__').innerHTML = list(true);
       $('.scroll').scrollTop = 0;
       cascade($('.tl__').querySelectorAll('.tc'), { y: 10, step: 30, ms: 240 });
       return;
@@ -412,6 +427,7 @@ function searchScreen(tag) {
   if (tag) find.q = tag;
   app.innerHTML = shell(`<div class="scroll sr" aria-live="polite"></div><div class="sf"><div class="sfi">${ic('magnifying-glass', 22)}<input type="text" inputmode="search" enterkeyhint="search" value="${esc(find.q)}" placeholder="${t('s.ph')}" aria-label="${t('s.ph')}" autocomplete="off"><button class="flt" aria-label="${t('s.filter')}">${ic('funnel-simple', 22)}</button></div><button class="clr" data-a="back" aria-label="${t('s.clear')}">${ic('x', 22)}</button></div>`);
   const input = $('.sf input'), out = $('.sr');
+  let stop = () => {};
   const where = n => { const p = st.parentOf(n); return t('s.in', { t: p ? titleOf(p) : t('private') }); };
   const line = (n, words) => `<li><a href="#/n/${n.id}"><span class="th">${pageIcon(n)}</span><span><b>${esc(titleOf(n))}</b><small>${words}</small></span></a></li>`;
   const mark = h => esc(h.before) + (h.hit ? `<mark>${esc(h.hit)}</mark>` : '') + esc(h.after);
@@ -424,22 +440,27 @@ function searchScreen(tag) {
     const q = find.q = input.value, titled = n => titleOf(n).toLowerCase().includes(q.trim().toLowerCase());
     $('.flt').setAttribute('aria-pressed', find.titles || find.newest);
     let html = `<h1>${t('search')}</h1>`;
+    const lists = [];
     if (!q.trim()) {
       const all = listed().sort((a, b) => b.updated - a.updated).slice(0, 50);
       for (const k of ['today', 'yesterday', 'week', 'older']) html += list(t(k), all.filter(n => age(n.updated) === k).map(n => line(n, esc(where(n)))));
     } else {
       let hits = st.search(q).map(h => [notes.get(h.id), h]).filter(([n]) => n && (!find.titles || titled(n)));
       if (find.newest) hits.sort((a, b) => b[0].updated - a[0].updated);
-      html += hits.length ? list('', hits.map(([n, h]) => line(n, `${mark(h) || esc(where(n))}`))) : `<div class="calm">${mascot('curious', 96)}<p>${esc(t('s.none', { q }))}</p></div>`;
+      html += hits.length ? list('', [cut(lists, hits, ([n, h]) => line(n, `${mark(h) || esc(where(n))}`), 61, { tag: 'li', first: 14 })]) : `<div class="calm">${mascot('curious', 96)}<p>${esc(t('s.none', { q }))}</p></div>`;
     }
     out.innerHTML = html;
+    stop();
+    stop = follow(out, lists);
   }
   $('.flt').onclick = () => {
     const opt = (k, label) => `<button class="row" data-l="${k}" role="switch" aria-checked="${find[k]}">${ic(k === 'titles' ? 'text-t' : 'arrows-down-up', 22)}<span>${label}</span><i class="sw"></i></button>`;
     const set = k => b => { find[k] = !find[k]; b.setAttribute('aria-checked', find[k]); draw(); };
     layer(`<h1>${t('s.filter')}</h1>${group(opt('titles', t('s.titles')) + opt('newest', t('s.newest')))}`, { act: { titles: set('titles'), newest: set('newest') } });
   };
-  input.oninput = draw;
+  // Fast typing: one search for a few letters, not one for each letter.
+  let wait = 0;
+  input.oninput = () => { find.q = input.value; clearTimeout(wait); wait = setTimeout(() => { if (input.isConnected) draw(); }, 110); };
   input.onkeydown = e => { if (e.key === 'Enter') input.blur(); };
   draw();
   input.focus();
@@ -476,8 +497,7 @@ function trashScreen() {
 }
 
 // ---- Settings: a short list of topics. Each one opens its own page; a wide screen shows both side by side.
-const wideScreen = matchMedia('(min-width:900px)');
-wideScreen.onchange = () => { if (route()[0] === 'settings' && !$('#layer').classList.contains('on')) render(); };
+wideScreen.onchange = () => { const x = $('aside'); if (x) x.innerHTML = side(); if (route()[0] === 'settings' && !$('#layer').classList.contains('on')) render(); };
 const THEME_NAMES = { system: 'automatic', light: 'light', dark: 'dark' };
 function settingsScreen(id) {
   const wide = wideScreen.matches, names = { en: 'English', id: 'Indonesia' };
@@ -652,3 +672,5 @@ try {
   $('#splash')?.remove();
   app.innerHTML = `<p class="none">${t('failed')}</p>`;
 }
+// The first date text of a session loads the date data of the phone (slow), so it is done while nothing happens.
+(window.requestIdleCallback || setTimeout)(() => { st.dateText(Date.now(), lang.now, true); }, { timeout: 3000 });

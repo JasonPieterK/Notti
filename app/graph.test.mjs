@@ -20,7 +20,10 @@ p.on('pageerror', e => problems.push(e.stack)); p.on('console', m => m.type() ==
 const shot = async n => { if (shots) await p.screenshot({ path: `${shots}/${n}.png` }); };
 const tap = name => p.locator('#app,#layer').getByRole('button', { name, exact: true }).click();
 const step = async (name, f) => { try { await f(); console.log('ok  ', name); } catch (e) { await shot('FAIL-graph'); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
-const calm = () => p.waitForTimeout(2600); // the dots settle, then stop
+const calm = async () => { // the dots settle, then stop: at most 6 seconds
+  await p.waitForTimeout(1800);
+  for (let i = 0, was; i < 10; i++) { const now = await picture(); if (now === was) return; was = now; await p.waitForTimeout(400); }
+};
 const spot = id => p.evaluate(x => { const c = document.querySelector('#app .gbox canvas'), r = c.getBoundingClientRect(), s = c.spot(x); return s && { x: s.x + r.left, y: s.y + r.top }; }, id);
 const touch = async id => { const s = await spot(id); await p.touchscreen.tap(s.x, s.y); await p.waitForTimeout(250); };
 const label = () => p.locator('#app .gbox canvas').getAttribute('aria-label');

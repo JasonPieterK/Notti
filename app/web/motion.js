@@ -1,8 +1,9 @@
 // Movement between and inside screens. Only transform and opacity move, so it stays smooth on older phones.
 // With "remove animations" on the phone, nothing here runs. Nothing here runs while the person types.
-export const quiet = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const less = matchMedia('(prefers-reduced-motion: reduce)'), big = matchMedia('(min-width:900px)'); // asked once: asking again is slow
+export const quiet = () => less.matches;
 const OUT = 'cubic-bezier(.23,1,.32,1)', SLIDE = 'cubic-bezier(.32,.72,0,1)';
-const wide = () => innerWidth >= 900;
+const wide = () => big.matches;
 const inView = r => r.width > 0 && r.bottom > 0 && r.top < innerHeight;
 
 /** Shows a removed element for a moment while it leaves. It cannot be touched and screen readers skip it. */
@@ -13,7 +14,7 @@ function ghost(el, r, frames, ms, easing, layer = 4) {
   box.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:${layer}`;
   box.append(el);
   document.body.append(box);
-  at.forEach(x => { x.scrollTop = x.at; });
+  at.forEach(x => { if (x.at) x.scrollTop = x.at; });
   box.animate(frames, { duration: ms, easing, fill: 'forwards' });
   setTimeout(() => box.remove(), ms);
 }
@@ -24,13 +25,16 @@ export function leaving() {
   const el = document.querySelector('main');
   if (quiet() || !el) return null;
   el.querySelectorAll('.scroll').forEach(x => { x.at = x.scrollTop; }); // a removed element forgets its scroll
-  return { el, r: el.getBoundingClientRect() };
+  // What is below the screen does not need to leave with it.
+  const r = el.getBoundingClientRect(), below = wide() ? [] : [...el.querySelectorAll('.tree>li,.body>.b,.dt tbody tr,.bc,.gv>*,.lv>li,.hits>li,.tc,.rest')].filter(x => x.getBoundingClientRect().top > r.bottom + 50);
+  return { el, r, below };
 }
 /** dir: 1 deeper, -1 back, 0 between tabs. */
 export function arrive(dir, old) {
   const el = document.querySelector('main');
   if (quiet() || !el) return;
   if (!dir || !old) return void el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+  old.below.forEach(x => x.remove());
   if (wide()) return void el.animate([{ opacity: 0, transform: `translateX(${dir * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: 200, easing: OUT });
   if (dir > 0) {
     ghost(old.el, old.r, [{ transform: 'none' }, { transform: 'translateX(-20%)' }], 300, SLIDE, -1);

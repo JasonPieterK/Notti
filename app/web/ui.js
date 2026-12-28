@@ -1,6 +1,6 @@
 // Small shared parts: icons, messages, sheets and Back.
 import { t, lang } from './i18n.js';
-import { esc, prefs, dateText } from './store.js';
+import { esc, prefs, dateText, dateWriter } from './store.js';
 import { dismiss, pullDown } from './motion.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
@@ -73,7 +73,7 @@ export function askText(title, value, run) {
 
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export function when(ms) {
-  const fmt = o => new Intl.DateTimeFormat(lang.now, o).format(ms), age = Date.now() - ms;
+  const fmt = o => dateWriter(lang.now, o).format(ms), age = Date.now() - ms;
   if (age < 6e4) return t('now');
   if (localDay(new Date(ms)) === localDay()) return fmt({ hour: 'numeric', minute: '2-digit' });
   if (age < 6 * 864e5) return fmt({ weekday: 'long' });

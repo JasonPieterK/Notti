@@ -266,3 +266,8 @@ table.dt.dt tr td{background:var(--paper);font-weight:400;border-width:0 1px 1px
 .gcard{display:none}.on .gcard{display:flex;align-items:center;gap:14px;flex:1 0 100%;background:var(--card);border:var(--line);border-radius:14px;padding:12px 12px 12px 16px;pointer-events:auto}.gcard span{flex:1;min-width:0}.gcard b,.gcard small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gcard b{font-weight:600}.gcard small{color:var(--soft);font-size:14px}.gcard .cta{min-height:46px;padding:8px 20px;font-size:16px;border-radius:10px}
 @media(min-width:900px){.on .gcard{flex:0 1 380px;margin-left:auto}.on .gfit{margin-left:0;order:1}.gchips{padding-left:20px}}
 @media(max-width:359px){.gkey{display:none}.gline b{flex-basis:74px;font-size:14px}.gline .seg button{font-size:14px;padding:0 2px}}
+
+/* Speed: the browser skips what is off the screen */
+.tr{content-visibility:auto;contain-intrinsic-size:auto 46px}.tr :focus-visible{outline-offset:-3px}.tc{content-visibility:auto;contain-intrinsic-size:auto 160px auto 165px}
+.opening .body>.b:nth-child(n+24){content-visibility:hidden;contain-intrinsic-size:auto 40px}
+.gv .rest{grid-column:1/-1}.rest,.dt .rest td,table.dt.dt .rest td{padding:0;border:0}.dt .sizer{visibility:collapse}.sizer .rn,.sizer span{padding:6px 10px;display:inline-flex;gap:6px}
