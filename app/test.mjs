@@ -194,7 +194,7 @@ await tap('Get started');
     await home(); const n = await p.locator('.phone .s-private .tree > li').count();
     await settings(); await shot('15-settings'); await topic('Backup and files'); await shot('15-files');
     const [d] = await Promise.all([p.waitForEvent('download'), p.getByText('Save a backup', { exact: true }).click()]); const file = await d.path();
-    await back(); await p.getByText('Delete all pages', { exact: true }).click(); await tap('Delete everything'); await p.getByText('Write your first note').waitFor(); assert.equal(await p.locator('.phone .tr').count(), 0); await shot('17-empty');
+    await back(); await p.getByText('Delete all pages', { exact: true }).click(); await p.locator('.sheet input').fill('DELETE'); await tap('Delete everything'); await p.getByText('Write your first note').waitFor(); assert.equal(await p.locator('.phone .tr').count(), 0); await shot('17-empty');
     await settings('Backup and files');
     // A backup from a stranger must not run code.
     const evil = JSON.parse(await readFile(file)); evil.notes.push({ id: 'evil', title: '<img src=x onerror=alert(1)>', updated: 1, icon: '<img src=x>', font: '"><script>', cover: 'art:"><script>', blocks: [{ t: 'text', h: '<img src=x onerror=alert(1)><b onclick=alert(1)>hi</b>' }, { t: 'draw', d: { s: [{ k: 'pen', c: '"><script>', p: [1, 2, 'x', 4] }] } }] });
@@ -446,6 +446,41 @@ await tap('Get started');
   await step('wide screen and Indonesian', async () => {
     await p.setViewportSize({ width: 1280, height: 800 }); await shot('18-wide');
     await tap('Close'); await p.goto(url + '#/settings'); await p.locator('.two .col').nth(1).waitFor(); await shot('18-settings'); await topic('Language and dates'); await shot('18-settings-2'); await tap('Indonesia'); await p.locator('.two h1', { hasText: 'Bahasa dan tanggal' }).waitFor(); await p.setViewportSize({ width: 390, height: 800 }); await shot('19-indonesian');
+  });
+  await step('safe delete and the copy outside the app', async () => {
+    await p.addInitScript(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('picked', { create: true }); });
+    await p.setViewportSize({ width: 390, height: 800 });
+    await p.goto(url + '#/settings/files'); await p.reload(); await p.locator('[data-s=folder]').click(); await p.locator('.keepSay', { hasText: 'picked' }).waitFor();
+    const files = () => p.evaluate(async () => { const out = {}; const walk = async (d, at) => { for await (const [n, h] of d.entries()) if (h.kind === 'file') out[at + n] = await (await h.getFile()).text(); else await walk(h, at + n + '/'); }; await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('picked'), ''); return out; });
+    const copy = () => p.evaluate(async () => (await import('./keep.js')).save());
+    await p.evaluate(async () => { const st = await import('./store.js'); const a = st.newNote({ id: 'kp', title: 'Keep me', blocks: [{ t: 'h', h: 'Head' }, { t: 'todo', h: '<b>bold</b> task' }] }); await st.saveNote(a); await st.saveNote(st.newNote({ id: 'kc', title: 'Inside', parent: 'kp', blocks: [{ t: 'text', h: 'child words' }] })); });
+    assert.equal(await copy(), true);
+    let all = await files(); const name = end => Object.keys(all).find(k => k.endsWith(end));
+    assert.match(all[name('/Keep me.md')], /## ?Head|# Head/); assert.match(all[name('/Keep me.md')], /- \[ \] \*\*bold\*\* task/);
+    assert.match(all[name('/Keep me/Inside.md')], /child words/); assert.ok(Object.keys(all).some(k => /^notti-\d{4}-\d\d-\d\d-\w{4}\.json$/.test(k)), Object.keys(all).join());
+    // an edit made outside stays; the app writes beside it
+    const path = name('/Keep me.md');
+    await p.evaluate(async path => { let d = await (await navigator.storage.getDirectory()).getDirectoryHandle('picked'); const parts = path.split('/'), n = parts.pop(); for (const x of parts) d = await d.getDirectoryHandle(x); const w = await (await d.getFileHandle(n)).createWritable(); await w.write('my own words'); await w.close(); }, path);
+    await p.evaluate(async () => { const st = await import('./store.js'); const n = st.notes.get('kp'); n.blocks.push({ t: 'text', h: 'more' }); await st.saveNote(n); });
+    await copy(); all = await files(); assert.equal(all[path], 'my own words'); assert.match(all[name('/Keep me (Notti).md')], /more/);
+    // a deleted page keeps its file, and Trash keeps the page however old
+    await p.evaluate(async () => { const st = await import('./store.js'); await st.trash(st.notes.get('kp')); for (const id of ['kp', 'kc']) { const n = st.notes.get(id); n.deleted = 1000; await st.saveNote(n); } });
+    await copy(); await p.reload(); await p.locator('#app').waitFor(); await p.waitForTimeout(800); all = await files(); assert.ok(name('/Keep me/Inside.md'));
+    await p.goto(url + '#/trash'); await p.reload(); await p.locator('.tr1', { hasText: 'Keep me' }).click(); await p.locator('.sheet [data-l=kill]').click();
+    const hold = p.locator('.hold'); await hold.waitFor(); await p.waitForTimeout(500);
+    await hold.click(); await p.waitForTimeout(300); assert.ok(await hold.isVisible(), 'a tap does nothing');
+    await hold.click({ delay: 2300 }); await p.locator('.tr1', { hasText: 'Keep me' }).waitFor({ state: 'detached' });
+    // erase all asks for the word
+    await p.goto(url + '#/settings'); await p.reload(); await p.locator('[data-s=erase]').click(); const yes = p.locator('.sheet [data-l=yes]'); await yes.waitFor();
+    assert.equal(await yes.isDisabled(), true); await p.locator('.sheet input').fill((await p.locator('.sheet input').getAttribute('placeholder')).split(' ').pop().toLowerCase()); assert.equal(await yes.isDisabled(), false); await p.locator('.sheet [data-l=close]').last().click(); await p.waitForTimeout(400);
+    await p.goto(url); await p.reload(); await p.locator('.home').waitFor();
+  });
+  await step('a new start can bring the notes back', async () => {
+    const all = await p.evaluate(async () => { const out = []; for await (const [n, h] of (await (await navigator.storage.getDirectory()).getDirectoryHandle('picked')).entries()) if (n.endsWith('.json')) out.push(await (await h.getFile()).text()); return out[0]; });
+    const q = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage(); await q.goto(url);
+    const [pick] = await Promise.all([q.waitForEvent('filechooser'), q.getByRole('button', { name: 'Bring back my notes' }).click()]);
+    await pick.setFiles({ name: 'copy.json', mimeType: 'application/json', buffer: Buffer.from(all) });
+    await q.locator('.home').waitFor(); await q.waitForFunction(async () => (await import('./store.js')).notes.has('kc')); await q.context().close();
   });
   await step('settings: writing and export', async () => {
     await p.setViewportSize({ width: 390, height: 800 }); await p.evaluate(async () => { const st = await import('./store.js'); st.prefs.lang = 'en'; await st.savePrefs(); }); await p.goto(url + '#/settings/write'); await p.reload(); await p.locator('.settings .len').waitFor();

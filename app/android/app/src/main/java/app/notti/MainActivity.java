@@ -5,14 +5,17 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
+import android.content.ContentUris;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.print.PrintManager;
 import android.util.Base64;
 import android.provider.MediaStore;
@@ -31,6 +34,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -39,6 +43,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import org.json.JSONArray;
 
 /** Shows the web app from the files inside the APK. Only sync, after sign-in, uses the internet. */
 public class MainActivity extends Activity {
@@ -46,7 +51,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net", START = "https://" + HOST + "/index.html";
     private static final Map<String, String> TYPES = Map.of("html", "text/html", "js", "text/javascript", "css", "text/css",
             "svg", "image/svg+xml", "wasm", "application/wasm", "webp", "image/webp", "woff2", "font/woff2", "txt", "text/plain");
-    private static final int PICK = 1, SAVE = 2, MIC = 3, SAVE_FILE = 4;
+    private static final int PICK = 1, SAVE = 2, MIC = 3, SAVE_FILE = 4, STORE = 5;
 
     private WebView web;
     private ValueCallback<Uri[]> picked;
@@ -253,8 +258,140 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> web.evaluateJavascript(report + "(" + done + ")", null));
     }
 
+    // ---- A copy of the notes in Documents/Notti. It stays when the app is removed.
+    private File keepTemp() {
+        return new File(getCacheDir(), "keep.tmp");
+    }
+
+    /** Old Android needs a permission for Documents. It is asked once, and the next copy uses it. */
+    private boolean mayWrite() {
+        if (Build.VERSION.SDK_INT >= 29 || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) return true;
+        runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, STORE));
+        return false;
+    }
+
+    private static String folderOf(String path) {
+        int cut = path.lastIndexOf('/');
+        return "Documents/Notti/" + (cut < 0 ? "" : path.substring(0, cut + 1));
+    }
+
+    private static boolean badPath(String path) {
+        return path.startsWith("/") || ("/" + path + "/").contains("/../");
+    }
+
+    @SuppressWarnings("deprecation")
+    private static File plainFile(String path) {
+        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Notti/" + path);
+    }
+
+    /** The file this installation wrote at `path`, or null. */
+    private Uri ownFile(String path) {
+        Uri all = MediaStore.Files.getContentUri("external");
+        String name = path.substring(path.lastIndexOf('/') + 1);
+        try (Cursor c = getContentResolver().query(all, new String[] {MediaStore.MediaColumns._ID},
+                MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.DISPLAY_NAME + "=?", new String[] {folderOf(path), name}, null)) {
+            return c != null && c.moveToFirst() ? ContentUris.withAppendedId(all, c.getLong(0)) : null;
+        }
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws IOException {
+        byte[] b = new byte[65536];
+        for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+    }
+
     /** What the page can ask Android to do. */
     private class Bridge {
+        @JavascriptInterface
+        public void keepStart() {
+            keepTemp().delete();
+        }
+
+        @JavascriptInterface
+        public boolean keepPart(String part) {
+            try (OutputStream out = new FileOutputStream(keepTemp(), true)) {
+                out.write(part.getBytes(StandardCharsets.UTF_8));
+                return true;
+            } catch (IOException e) {
+                return false;
+            }
+        }
+
+        /** Puts what was collected at Documents/Notti/path. */
+        @JavascriptInterface
+        public boolean keepSave(String path) {
+            if (badPath(path) || !mayWrite()) return false;
+            try {
+                if (!keepTemp().exists()) new FileOutputStream(keepTemp()).close();
+                OutputStream to;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    Uri at = ownFile(path);
+                    if (at == null) {
+                        ContentValues v = new ContentValues();
+                        v.put(MediaStore.MediaColumns.DISPLAY_NAME, path.substring(path.lastIndexOf('/') + 1));
+                        v.put(MediaStore.MediaColumns.RELATIVE_PATH, folderOf(path));
+                        v.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream"); // keeps the ending as it is
+                        at = getContentResolver().insert(MediaStore.Files.getContentUri("external"), v);
+                    }
+                    to = getContentResolver().openOutputStream(at, "wt");
+                } else {
+                    File f = plainFile(path);
+                    f.getParentFile().mkdirs();
+                    to = new FileOutputStream(f);
+                }
+                try (InputStream in = new FileInputStream(keepTemp()); OutputStream out = to) {
+                    copy(in, out);
+                }
+                keepTemp().delete();
+                return true;
+            } catch (IOException | RuntimeException e) {
+                android.util.Log.e("Notti", "Copy failed", e);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String keepRead(String path) {
+            if (badPath(path) || !mayWrite()) return null;
+            try {
+                Uri at = Build.VERSION.SDK_INT >= 29 ? ownFile(path) : null;
+                if (Build.VERSION.SDK_INT >= 29 ? at == null : !plainFile(path).exists()) return null;
+                try (InputStream in = Build.VERSION.SDK_INT >= 29 ? getContentResolver().openInputStream(at) : new FileInputStream(plainFile(path))) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    copy(in, out);
+                    return new String(out.toByteArray(), StandardCharsets.UTF_8);
+                }
+            } catch (IOException | RuntimeException e) {
+                return null;
+            }
+        }
+
+        @JavascriptInterface
+        public void keepDelete(String path) {
+            if (badPath(path) || !mayWrite()) return;
+            if (Build.VERSION.SDK_INT < 29) {
+                plainFile(path).delete();
+                return;
+            }
+            Uri at = ownFile(path);
+            if (at != null) getContentResolver().delete(at, null, null);
+        }
+
+        /** The names directly in Documents/Notti, as a JSON list. */
+        @JavascriptInterface
+        public String keepList() {
+            JSONArray names = new JSONArray();
+            if (Build.VERSION.SDK_INT >= 29) {
+                try (Cursor c = getContentResolver().query(MediaStore.Files.getContentUri("external"), new String[] {MediaStore.MediaColumns.DISPLAY_NAME},
+                        MediaStore.MediaColumns.RELATIVE_PATH + "=?", new String[] {folderOf("")}, null)) {
+                    while (c != null && c.moveToNext()) names.put(c.getString(0));
+                }
+            } else {
+                String[] all = plainFile("").list();
+                if (all != null) for (String n : all) names.put(n);
+            }
+            return names.toString();
+        }
+
         @JavascriptInterface
         public boolean systemDark() {
             return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;

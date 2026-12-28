@@ -1,6 +1,6 @@
 import { t, count, lang, setLang } from './i18n.js';
 import * as st from './store.js';
-import { $, ic, loadIcons, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile, choice, pickSheet } from './ui.js';
+import { $, ic, loadIcons, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile, choice, pickSheet, holdSheet, typeSheet } from './ui.js';
 import { editor, shrink } from './editor.js';
 import { drawing } from './draw.js';
 import { databaseView, rowProps, chooseKind, makeDatabase, fillRows, sampleTable } from './dbview.js';
@@ -10,7 +10,8 @@ import { cut, follow } from './long.js';
 import { morph, parts } from './morph.js';
 import { mascot, wake, hop } from './mascot.js';
 import { daysBetween } from './db.js';
-import { shelf, newBook, kindRows, lengthPick, wireLength, chapterList, chapterHead, bookDoc, bookOf, isScene, startDay } from './book.js';
+import * as keep from './keep.js';
+import { shelf, newBook, kindRows, lengthPick, wireLength, chapterList, chapterHead, books, bookDoc, bookOf, isScene, startDay } from './book.js';
 import { intro, swatches, greeting } from './intro.js';
 import * as sync from './sync.js';
 import { openGraph, freshGraph } from './graph.js';
@@ -104,6 +105,7 @@ $('#app').addEventListener('click', e => {
 const actions = {
   back, home: () => go('#/'), gallery: () => go('#/templates'), inbox: () => go('#/inbox'), search: () => go('#/search'),
   new: () => create(),
+  cloud: () => { prefs.syncAsked = true; st.savePrefs(); go('#/settings/you'); },
   book: () => newBook(b => go('#/n/' + b.id)),
   space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('graph', 'graph', t('graph'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
     act: { today: () => shut(today), templates: () => shut(() => go('#/templates')), graph: () => shut(() => { freshGraph(); go('#/graph'); }), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
@@ -185,8 +187,9 @@ function homeScreen() {
   if (!prefs.since) { prefs.since = localDay(); st.savePrefs(); }
   const late = prefs.remind && recents.length && daysBetween(prefs.backedUp || prefs.since, localDay()) >= 7;
   const nudge = late ? `<a class="row nudge" data-key="nudge" href="#/settings/files">${ic('download-simple', 20)}<span>${t('s.nudge')}</span>${ic('caret-right', 15)}</a>` : '';
+  const cloud = !prefs.syncAsked && sync.ready && !sync.status.user && books().length ? `<a class="row nudge" data-key="cloud" data-a="cloud" href="#/settings/you">${ic('upload-simple', 20)}<span>${t('s.cloud')}</span>${ic('caret-right', 15)}</a>` : '';
   const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1>`, empty = `<div class="calm first"><h1>${t('e.title')}</h1><p>${t('e.sub')}</p><button class="lnk" data-a="gallery">${t('templates')}</button></div><div class="peek_">${mascot('look', 150, 'peek')}</div>`;
-  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${nudge}${section('books', shelf())}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
+  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${nudge}${cloud}${section('books', shelf())}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
 ${prefs.tip && recents.length ? `<div class="hint"><span>${t('hint')}</span>${btn('tip', 'x', t('closeTip'), '', 14)}</div>` : ''}`);
   st.showFiles(html);
   // Home stays in memory: coming back changes only the rows that are different.
@@ -437,7 +440,7 @@ function templateSheet(built, own) {
     act: {
       use: () => shut(async () => go('#/n/' + (own ? await st.duplicate(own, own.title, '') : await makePage(built.id)).id)),
       rename: () => askText(t('rename'), own.tpl, v => { own.tpl = v; st.saveNote(own).then(render, () => {}); }),
-      kill: () => shut(() => confirmSheet(t('delTemplate.q', { t: name }), t('delTemplate.w'), t('removeItem'), async () => { await st.eraseTree(own); render(); })),
+      kill: () => shut(() => confirmSheet(t('delTemplate.q', { t: name }), t('delTemplate.w'), t('removeItem'), async () => { await st.trash(own); render(); toast(t('deleted'), t('undo'), async () => { await st.restorePage(own); render(); }); })),
     },
   });
 }
@@ -530,8 +533,24 @@ function graphScreen(id, all) {
 function trashScreen() {
   // A page that went to Trash with its parent shows as part of the parent.
   const list = [...notes.values()].filter(n => n.deleted && notes.get(n.parent)?.deleted !== n.deleted).sort((a, b) => b.deleted - a.deleted);
-  app.innerHTML = shell(`<div class="scroll plain"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('trash')}</h1></header>${list.length ? `<p class="lead">${t('trash.sub')}</p>` : `<div class="calm">${mascot('sleepy', 96)}<p>${t('trash.empty')}</p></div>`}${list.length ? `<ul class="hits">${list.map(n => `<li><button class="tr1" data-id="${n.id}"><span class="th">${pageIcon(n)}</span><span><b>${esc(titleOf(n))}</b><small>${esc(st.plain(n).slice(0, 80))}</small></span><time>${when(n.deleted)}</time></button></li>`).join('')}</ul>` : ''}</div>`);
+  const columns = st.alive().flatMap(n => (n.db?.gone || []).map(p => ({ n, p })));
+  app.innerHTML = shell(`<div class="scroll plain"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('trash')}</h1></header>${columns.length ? `<h2 class="sub_">${t('cols')}</h2><div class="group">${columns.map(c => `<button class="row" data-col="${c.p.id}" data-of="${c.n.id}">${ic('table', 20)}<span>${esc(c.p.name)} · ${esc(titleOf(c.n))}</span></button>`).join('')}</div>` : ''}${list.length ? `<p class="lead">${t('trash.sub')}</p>` : columns.length ? '' : `<div class="calm">${mascot('sleepy', 96)}<p>${t('trash.empty')}</p></div>`}${list.length ? `<ul class="hits">${list.map(n => `<li><button class="tr1" data-id="${n.id}"><span class="th">${pageIcon(n)}</span><span><b>${esc(titleOf(n))}</b><small>${esc(st.plain(n).slice(0, 80))}</small></span><time>${when(n.deleted)}</time></button></li>`).join('')}</ul>` : ''}</div>`);
   $('.scroll').onclick = e => {
+    const col = e.target.closest('[data-col]');
+    if (col) {
+      const page = notes.get(col.dataset.of), i = page.db.gone.findIndex(p => p.id === col.dataset.col), p = page.db.gone[i];
+      const out = () => { page.db.gone.splice(i, 1); page.updated = Date.now(); };
+      return layer(`<h1>${esc(p.name)}</h1>${group(row('restore', 'arrow-counter-clockwise', t('restore')) + row('kill', 'trash', t('forever'), 'data-bad'))}`, {
+        act: {
+          restore: () => shut(async () => { out(); page.db.props.push(p); await st.saveNote(page); render(); toast(t('restored')); }),
+          kill: () => shut(() => holdSheet(t('forever.q2'), t('forever.w2'), t('forever'), async () => {
+            out();
+            for (const r of st.childrenOf(page.id)) if (r.vals && p.id in r.vals) { delete r.vals[p.id]; await st.saveNote(r); }
+            await st.saveNote(page); render();
+          })),
+        },
+      });
+    }
     const n = notes.get(e.target.closest('.tr1')?.dataset.id);
     if (n) layer(`<h1>${esc(titleOf(n))}</h1>${group(row('restore', 'arrow-counter-clockwise', t('restore')) + row('kill', 'trash', t('forever'), 'data-bad'))}`, {
       act: {
@@ -541,7 +560,7 @@ function trashScreen() {
           if (n.parent && !st.live(n.parent)) await st.move(n, ''); else if (st.parentOf(n)) await st.addLink(st.parentOf(n), n.id);
           render(); toast(t('restored'));
         }),
-        kill: () => shut(() => confirmSheet(t('forever.q'), t('forever.w'), t('forever'), async () => { await st.eraseTree(n); render(); })),
+        kill: () => shut(() => holdSheet(t('forever.q'), t('forever.w'), t('forever'), async () => { await st.eraseTree(n); render(); })),
       },
     });
   };
@@ -574,7 +593,7 @@ function settingsScreen(id) {
     look: ['appearance', () => `<div class="pv" aria-hidden="true"><b>${esc(greeting(prefs.name))}</b><div class="body">${pageHtml([{ t: 'todo', h: t('q.a'), done: true }, { t: 'todo', h: t('q.b') }])}</div><em>${t('new')}</em></div>` + block('', tall('theme', pick('theme', prefs.theme, Object.entries(THEME_NAMES).map(([k, v]) => [k, t(v)]))) + tall('accent', swatches('data-s="accent"')) + tall('textSize', pick('textSize', prefs.textSize, ['s', 'm', 'l'].map(x => [x, t('size.' + x)]))))],
     lang: ['langDates', () => block('', tall('language', pick('language', lang.now, Object.entries(names)))) + block('dates', line('dateStyle', `<select data-k="dateStyle" aria-label="${t('dateStyle')}">${[['auto', t('automatic')], ['dmy', '31/12/2026'], ['mdy', '12/31/2026'], ['ymd', '2026-12-31']].map(([v, label]) => `<option value="${v}" ${v === prefs.dates ? 'selected' : ''}>${label}</option>`).join('')}</select>`) + tall('weekStart', pick('weekStart', String(prefs.week), [['0', t('sunday')], ['1', t('monday')]])))],
     start: ['startSpace', () => block('startPage', `<div class="opn_">${[['home', 'house'], ['today', 'calendar-blank'], ['last', 'clock-counter-clockwise']].map(([k, i]) => `<button class="row big" data-s="pick" data-k="startPage" data-id="${k}" aria-pressed="${prefs.start === k}">${ic(i, 22)}<span><b>${t('start.' + k)}</b><small>${t('open.' + k)}</small></span><i class="tk">${ic('check', 15)}</i></button>`).join('')}</div>`) + block('spaceH', `<div class="set who"><button class="face" data-s="spaceIcon" aria-label="${t('changeIcon')}">${spaceMark()}</button>${text('space', 'spaceName')}</div>`)],
-    files: ['backupFiles', () => block('backupH', button('backup', 'download-simple', 'backup', 'backup.d') + button('restoreB', 'upload-simple', 'restoreB', 'restoreB.d')) + block('transfer', button('import', 'upload-simple', 'importPages', 'importPages.d') + button('exportAll', 'download-simple', 'exportAll', 'exportAll.d')) + block('', `<div class="ch">${sw('remind', 'clock-counter-clockwise', 's.remind')}</div><p class="say">${prefs.backedUp ? t('s.last', { d: st.dateText(Date.parse(prefs.backedUp + 'T00:00Z'), lang.now, true) }) : t('s.never')}</p>`) + `<p class="lead use2"></p>`],
+    files: ['backupFiles', () => block('backupH', button('backup', 'download-simple', 'backup', 'backup.d') + button('restoreB', 'upload-simple', 'restoreB', 'restoreB.d')) + block('transfer', button('import', 'upload-simple', 'importPages', 'importPages.d') + button('exportAll', 'download-simple', 'exportAll', 'exportAll.d')) + block('', `<div class="ch">${sw('remind', 'clock-counter-clockwise', 's.remind')}</div><p class="say">${prefs.backedUp ? t('s.last', { d: st.dateText(Date.parse(prefs.backedUp + 'T00:00Z'), lang.now, true) }) : t('s.never')}</p>`) + block('keepH', `<div class="ch">${sw('keep', 'folder', 'keep')}</div>${keep.canPick() ? button('folder', 'folder-plus', 'keepPick') : ''}<p class="say keepSay">${t(window.Android ? 'keep.android' : keep.canPick() ? 'keep.web' : 'keep.none')}</p>`) + `<p class="lead use2"></p>`],
     help: ['help', () => block('', button('howto', 'lightbulb', 'howto') + button('news', 'star', 'news') + button('intro', 'arrow-counter-clockwise', 'intro'))],
     privacy: ['privacyLic', () => block('privacy', `<p class="say">${t('privacyText')}</p>`) + block('offline', `<p class="say">${t('offlineAll')}</p>`) + block('licencesH', `<p class="say">${t('licences')}</p>`)],
   };
@@ -595,21 +614,22 @@ function settingsScreen(id) {
   st.showFiles(app);
   const none = $('.settings .len') && wireLength($('.settings'), v => { prefs.goal = v; st.savePrefs(); });
   document.querySelectorAll('.settings, .settings .col').forEach((x, i) => { x.scrollTop = at[i] || 0; });
+  if (open === 'files' && keep.canPick()) keep.folderName().then(async f => { if (!f) return; await keep.save(); const p = $('.keepSay'); if (p) p.textContent = t(keep.status.ask ? 'keep.ask' : 'keep.in', { f }); });
   if (open === 'files') st.usage().then(s => { const p = $('.use2'); if (p) p.textContent = t('usage', { n: st.alive().length, s: new Intl.NumberFormat(lang.now, { maximumFractionDigits: 1 }).format(s / 1e6) }); });
-  const keep = () => st.savePrefs(), root = $('.settings');
+  const stash = () => st.savePrefs(), root = $('.settings');
   root.oninput = e => {
     const el = e.target, { k } = el.dataset;
-    if (k === 'name' || k === 'space' || k === 'author') { prefs[k] = el.value.trim(); keep(); }
+    if (k === 'name' || k === 'space' || k === 'author') { prefs[k] = el.value.trim(); stash(); }
     if ('r' in el.dataset) {
       prefs[k] = STEPS[el.value];
       const word = t((k === 'width' ? ['s.narrow', 'size.m', 's.wide'] : ['graph.tight', 'size.m', 'graph.loose'])[el.value]);
       el.setAttribute('aria-valuetext', word); el.nextElementSibling.textContent = word;
-      paint(); keep();
+      paint(); stash();
     }
   };
   root.onchange = e => {
     const { k } = e.target.dataset;
-    if (k === 'dateStyle') { prefs.dates = e.target.value; keep(); }
+    if (k === 'dateStyle') { prefs.dates = e.target.value; stash(); }
     // The name also shows beside the page. Wait, so a tap that ends the typing still reaches its button.
     if (k === 'space' || k === 'name') setTimeout(() => { if (wide && root.isConnected && !$('#layer').classList.contains('on')) render(); }, 200);
   };
@@ -629,25 +649,30 @@ function settingsScreen(id) {
       if (k === 'startPage') prefs.start = v;
       if (k === 'weekStart') prefs.week = +v;
       if (k === 'language') setLang(prefs.lang = v);
-      press(b); paint(); keep();
+      press(b); paint(); stash();
       if (k === 'language' || wide) render();
     }
-    if (a === 'flip') { const { k } = b.dataset; prefs[k] = !prefs[k]; b.setAttribute('aria-pressed', prefs[k]); keep(); }
-    if (a === 'kind') { prefs.kind = v; press(b); keep(); }
+    if (a === 'flip') { const { k } = b.dataset; prefs[k] = !prefs[k]; b.setAttribute('aria-pressed', prefs[k]); stash(); }
+    if (a === 'kind') { prefs.kind = v; press(b); stash(); }
     if (a === 'nogoal') none();
-    if (a === 'accent') { prefs.accent = v; press(b); paint(); keep(); if (wide) render(); }
-    if (a === 'photo') ownCover(c => { prefs.photo = c.slice(5); keep(); render(); });
-    if (a === 'nophoto') { prefs.photo = ''; keep(); render(); }
-    if (a === 'spaceIcon') pickIcon({ icon: prefs.spaceIcon }, x => { prefs.spaceIcon = x.icon; keep(); render(); });
+    if (a === 'accent') { prefs.accent = v; press(b); paint(); stash(); if (wide) render(); }
+    if (a === 'photo') ownCover(c => { prefs.photo = c.slice(5); stash(); render(); });
+    if (a === 'nophoto') { prefs.photo = ''; stash(); render(); }
+    if (a === 'spaceIcon') pickIcon({ icon: prefs.spaceIcon }, x => { prefs.spaceIcon = x.icon; stash(); render(); });
     if (a === 'trash') go('#/trash');
     if (a === 'howto') info('howto', ['how.1', 'how.2', 'how.3', 'how.4', 'how.5']);
     if (a === 'news') info('news', ['news.1', 'news.2', 'news.3', 'news.4', 'news.5']);
+    if (a === 'folder') keep.pickFolder().then(ok => { render(); if (ok) toast(t('backupSaved')); }, e => { if (e.name !== 'AbortError') toast(t('failed')); });
     if (a === 'backup') saveBackup();
     if (a === 'import') importPick(render);
     if (a === 'exportAll') exportAll().catch(e => { console.error(e); toast(t('failed')); });
     if (a === 'restoreB') pickFile(window.Android ? '*/*' : '.json,application/json', async f => { try { const n = await st.restore(await f.text()); toast(n < 0 ? t('backupBad') : count('backupIn', n)); } catch (x) { console.error(x); toast(t('failed')); } });
     if (a === 'intro') { prefs.intro = false; prefs.ob = null; history.replaceState({ n: 0, i: 0 }, '', '#/'); render(); }
-    if (a === 'erase') confirmSheet(t('erase.q'), t('erase.w'), t('erase.y'), async () => { await sync.signOut(); await st.eraseAll(); go('#/', true); toast(t('erased')); });
+    if (a === 'erase') typeSheet(t('erase.q'), t('erase.w'), t('erase.word'), t('erase.y'), async () => {
+      // A copy first. Without one, a backup is offered, and the pages stay until there is one.
+      if (!await keep.save()) { if (st.alive().length) { await saveBackup(); if (window.Android) return toast(t('erase.first')); } }
+      await sync.signOut(); await st.eraseAll(); await keep.newSeries(); go('#/', true); toast(t('erased'));
+    });
   };
 }
 const backedUp = () => { prefs.backedUp = localDay(); st.savePrefs(); if (route()[1] === 'files') render(); };
@@ -736,6 +761,8 @@ try {
   await Promise.all([st.load(), loadIcons()]);
   if (prefs.lang) setLang(prefs.lang);
   await sync.load();
+  keep.load();
+  if (!window.Android && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.search === '?sw')) navigator.serviceWorker.register('sw.js').catch(() => {});
   paint();
   const fresh = !location.hash; // a new start, not a reload of one screen
   await splash(fresh);

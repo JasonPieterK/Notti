@@ -220,7 +220,12 @@ function optionsSheet(page, p, done) {
   layer(`<h1>${t('options')}</h1><div class="opts">${rows()}</div><button class="row" data-l="more">${ic('plus', 20)}<span>${t('newOption')}</span></button>`, {
     act: {
       more: () => { p.options.push(option(t('newOption'))); save(page); done(); $('#layer .opts').innerHTML = rows(); },
-      drop: b => { p.options = p.options.filter(o => o.id !== b.dataset.id); save(page); done(); $('#layer .opts').innerHTML = rows(); },
+      drop: b => {
+        const at = p.options.findIndex(o => o.id === b.dataset.id), [o] = p.options.splice(at, 1);
+        const show = () => { save(page); done(); const box = $('#layer .opts'); if (box) box.innerHTML = rows(); };
+        show();
+        toast(t('deleted'), t('undo'), () => { p.options.splice(at, 0, o); show(); });
+      },
     },
     ready: box => {
       $('.opts', box).onchange = e => {
@@ -261,7 +266,11 @@ ${own ? `<div class="group">${b('hide', 'minus', t('hideProp'))}${i > 0 ? b('lef
       hide: () => shut(() => { v.hidden.push(p.id); after(); }),
       left: () => shut(() => { page.db.props.splice(i - 1, 0, ...page.db.props.splice(i, 1)); after(); }),
       right: () => shut(() => { page.db.props.splice(i + 1, 0, ...page.db.props.splice(i, 1)); after(); }),
-      del: () => confirmSheet(t('delProp.q', { t: p.name }), t('delProp.w'), t('delProp'), () => { page.db.props.splice(i, 1); after(); }),
+      del: () => shut(() => {
+        (page.db.gone ||= []).push(...page.db.props.splice(i, 1)); // kept, with its values, until it is deleted in Trash
+        after();
+        toast(t('deleted'), t('undo'), () => { page.db.gone.pop(); page.db.props.splice(i, 0, p); after(); });
+      }),
     },
   });
 }
@@ -443,7 +452,11 @@ ${searching ? `<input class="field vq" type="search" value="${esc(search)}" plac
     if (d === 'newOn') { const q = D.propOf(page.db, v.date); add(q?.type === 'date' ? { [q.id]: { s: b.dataset.id } } : {}); }
     if (d === 'tpl') {
       layer(`<h1>${t('templates')}</h1><div class="opts">${page.db.templates.map((x, i) => `<div class="frow"><button class="row" data-l="use" data-id="${i}">${ic('file-text', 20)}<span>${esc(x.name)}</span></button><button data-l="drop" data-id="${i}" aria-label="${t('removeItem')}">${ic('trash', 20)}</button></div>`).join('') || `<p>${t('noTemplates')}</p>`}</div>`, {
-        act: { use: x => shut(() => add({}, page.db.templates[+x.dataset.id])), drop: x => { page.db.templates.splice(+x.dataset.id, 1); save(page); x.closest('.frow').remove(); } },
+        act: { use: x => shut(() => add({}, page.db.templates[+x.dataset.id])), drop: x => {
+          const at = +x.dataset.id, [gone] = page.db.templates.splice(at, 1);
+          save(page); shut();
+          toast(t('deleted'), t('undo'), () => { page.db.templates.splice(at, 0, gone); save(page); });
+        } },
       });
     }
     if (d === 'row' && r) open(r.id);

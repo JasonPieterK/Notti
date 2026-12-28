@@ -15,10 +15,17 @@ Server: `server/` (PHP 7.2 or newer with pdo_sqlite, any cPanel hosting). Tested
 - Data: `notti-data` in the hosting home folder (SQLite and files), outside the website.
 - Offline first. Sync runs after a change, when the app opens or returns, and each minute.
 - Changed on two devices: the newer keeps the page, the older is kept as "(conflict)". Databases keep the older one in page history.
-- Settings (name, theme, workspace) and page history are not synced.
+- Settings (name, theme, writing, export) and page history are synced too. A page deleted forever on one device waits in Trash on the others.
 
 ## Look after
 - Back up `notti-data` (cPanel backups of the home folder include it).
 - PHP 7.2 gets no security fixes since 2020. Use 8.x if cPanel → MultiPHP Manager offers it.
 - Code emails can land in spam: check cPanel → Email Deliverability.
 - Stage 5b: shared and published pages cannot be end-to-end encrypted.
+
+## The copy outside the app
+- Android: `Documents/Notti`. Each page is a Markdown file (a database is CSV), in folders like the page tree. One `notti-<date>-<id>.json` holds everything; the last 5 days are kept.
+- It stays when the app is removed. A new install writes to new files and never over the old ones. "Bring back my notes" on the first screen reads the JSON file.
+- A Markdown file changed outside the app is not written over; Notti writes "name (Notti).md" beside it. Edits made outside are not read back into the app.
+- The files are not encrypted. Anyone who can open the phone's files can read them.
+- Computer: the installed web app writes the same files to a folder the person chooses (Chrome and Edge only).

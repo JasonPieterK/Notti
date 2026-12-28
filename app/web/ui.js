@@ -78,6 +78,29 @@ export const choice = (attrs, icon, label, { on, sub = '', now = '', mark = 'che
 export function pickSheet(title, items, now, run) {
   layer(`<h1>${esc(title)}</h1><div class="ch">${items.map(([id, icon, label]) => choice(`data-l="one" data-id="${esc(id)}"`, icon, label, { on: id === now })).join('')}</div>`, { act: { one: b => shut(() => run(b.dataset.id)) } });
 }
+/** For what cannot be undone: the button must be held for two seconds. */
+export function holdSheet(q, w, yes, run) {
+  let wait = 0;
+  layer(`<h1>${esc(q)}</h1><p>${esc(w)}</p><button class="cta wide danger hold"><span>${esc(yes)}</span></button><p class="soft">${t('hold')}</p><button class="lnk" data-l="close">${t('cancel')}</button>`, {
+    ready: box => {
+      const b = $('.hold', box), stop = () => { clearTimeout(wait); wait = 0; b.classList.remove('on'); };
+      const start = () => { if (wait) return; b.classList.add('on'); wait = setTimeout(() => { wait = 0; shut(run); }, 2000); };
+      b.onpointerdown = start;
+      b.onpointerup = b.onpointerleave = b.onpointercancel = b.onblur = stop;
+      b.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); start(); } };
+      b.onkeyup = stop;
+      b.oncontextmenu = e => e.preventDefault();
+    },
+    closed: () => clearTimeout(wait),
+  });
+}
+/** The person types a word before everything goes. */
+export function typeSheet(q, w, word, yes, run) {
+  layer(`<h1>${esc(q)}</h1><p>${esc(w)}</p><input class="field" autocomplete="off" autocapitalize="characters" aria-label="${esc(t('typeIt', { w: word }))}" placeholder="${esc(t('typeIt', { w: word }))}"><button class="cta wide danger" data-l="yes" disabled>${esc(yes)}</button><button class="lnk" data-l="close">${t('cancel')}</button>`, {
+    act: { yes: () => shut(run) },
+    ready: box => { $('input', box).oninput = e => { $('[data-l=yes]', box).disabled = e.target.value.trim().toUpperCase() !== word; }; },
+  });
+}
 export function confirmSheet(q, w, yes, run) {
   layer(`<h1>${esc(q)}</h1><p>${esc(w)}</p><button class="cta wide danger" data-l="yes">${esc(yes)}</button><button class="lnk" data-l="close">${t('cancel')}</button>`, { act: { yes: () => shut(run) } });
 }
