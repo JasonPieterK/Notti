@@ -1,7 +1,9 @@
 // Databases on screen: the views, the sheets that change them, and the property list on a row's page.
+import { cut, follow } from './long.js';
 import { t, lang } from './i18n.js';
 import * as st from './store.js';
 import { $, ic, layer, shut, toast, row as line, confirmSheet, pickFile, download, openLink } from './ui.js';
+import { marks, glide } from './motion.js';
 import * as D from './db.js';
 
 const { esc, titleOf, uid, live } = st;
@@ -38,6 +40,20 @@ export function makeDatabase(page, kind) {
   page.db = build(kind);
   page.title ||= kind === 'empty' ? t('db') : t('kind.' + kind);
   save(page);
+}
+/** A database with example rows: [[English, Indonesian], status, choice]. The numbers are places in the lists of options. */
+export function fillRows(page, rows, at) {
+  const of = type => page.db.props.find(p => p.type === type), status = of('status'), pick = of('select');
+  rows.forEach(([name, s, c], i) => {
+    const r = newRow(page, { title: name[at], vals: { [status.id]: status.options[s].id, ...(c !== undefined && { [pick.id]: pick.options[c].id }) } });
+    r.created = r.updated = page.created - 100 + i; // examples stay behind the person's own pages in Recents
+    st.saveNote(r).catch(() => {});
+  });
+}
+/** The same as a picture, for the template gallery. */
+export function sampleTable(kind, rows, at) {
+  const { props } = build(kind), status = props.find(p => p.type === 'status'), pick = props.find(p => p.type === 'select'), tag = o => o ? `<span class="tag" data-k="bg-${o.colour}">${esc(o.name)}</span>` : '';
+  return `<div class="ts"><table><tr><td>${t('nameCol')}</td><td>${esc(status.name)}</td><td>${esc(pick.name)}</td></tr>${rows.map(([name, s, c]) => `<tr><td>${esc(name[at])}</td><td>${tag(status.options[s])}</td><td>${tag(pick.options[c])}</td></tr>`).join('')}</table></div>`;
 }
 export function chooseKind(run) {
   layer(`<h1>${t('newDb')}</h1><div class="group">${KINDS.map(k => line(k, k === 'empty' ? 'table' : 'squares-four', t('kind.' + k))).join('')}</div>`, { act: Object.fromEntries(KINDS.map(k => [k, () => shut(() => run(k))])) });
@@ -330,10 +346,15 @@ ${['table', 'list', 'gallery', 'board'].includes(v.type) ? line('group', 'list-d
 // ---- The database on a page
 const months = new Map(); // view id -> the month a calendar shows, kept while the app is open
 export function databaseView(box, pageId, { go, inline = false, prefs }) {
-  let search = '', searching = false;
+  let stop = null, search = '', searching = false;
   const open = id => go('#/n/' + id);
   const draw = () => {
     if (!box.isConnected) return;
+    const before = marks(box);
+    put();
+    glide(box, before);
+  };
+  const put = () => {
     const page = live(pageId);
     if (!page?.db) { box.innerHTML = ''; return; }
     const v = viewOf(page), ctx = ctxOf(page), rows = D.shownRows(rowsOf(page), v, ctx, search);
@@ -352,25 +373,30 @@ ${searching ? `<input class="field vq" type="search" value="${esc(search)}" plac
   const name = r => `${r.icon ? `<i class="emo">${esc(r.icon)}</i>` : ic('file-text', 18)}<span>${esc(titleOf(r))}</span>`;
   const facts = (page, r, props) => props.map(p => { const x = show(page, r, p); return x && p.type !== 'checkbox' ? `<small>${x}</small>` : p.type === 'checkbox' ? `<small>${show(page, r, p)} ${esc(p.name)}</small>` : ''; }).join('');
   function body(page, v, ctx, rows, props) {
-    const at = $('.vbody', box), by = D.propOf(page.db, v.group);
+    const lists = [], at = $('.vbody', box), by = D.propOf(page.db, v.group);
     const parts = by && v.type !== 'calendar' && v.type !== 'timeline' ? D.groups(rows, by, ctx).filter(g => g.rows.length || (v.type === 'board' && g.key)) : [{ key: '', rows }];
     const title = g => `<span class="gh">${g.colour ? chip(g.name, g.colour) : `<b>${esc(g.name || t('noGroup', { t: by.name }))}</b>`}<em>${g.rows.length}</em></span>`;
     const more = g => `<button class="row add" data-d="new" data-g="${esc(g.key)}">${ic('plus', 16)}<span>${t('newRow')}</span></button>`;
-    const card = r => `<button class="rcard" data-d="row" data-r="${r.id}">${v.type === 'gallery' && r.cover ? `<span class="cv">${r.cover.startsWith('art:') ? `<img src="art/${esc(r.cover.slice(4))}.webp" alt="">` : r.cover.startsWith('file:') ? `<img data-file="${esc(r.cover.slice(5))}" alt="">` : ''}</span>` : ''}<b>${name(r)}</b>${facts(page, r, props.filter(p => p.id !== v.group || v.type !== 'board'))}</button>`;
+    const card = r => `<button class="rcard" data-key="${r.id}" data-d="row" data-r="${r.id}">${v.type === 'gallery' && r.cover ? `<span class="cv">${r.cover.startsWith('art:') ? `<img src="art/${esc(r.cover.slice(4))}.webp" alt="">` : r.cover.startsWith('file:') ? `<img data-file="${esc(r.cover.slice(5))}" alt="">` : ''}</span>` : ''}<b>${name(r)}</b>${facts(page, r, props.filter(p => p.id !== v.group || v.type !== 'board'))}</button>`;
     if (v.type === 'table') {
       const head = `<tr>${[D.propOf(page.db, 'title'), ...props].map(p => `<th><button data-d="prop" data-p="${p.id}">${ic(TYPE_ICON[p.type], 16)}<span>${esc(propName(p))}</span></button></th>`).join('')}<th>${`<button data-d="addProp" aria-label="${t('addProp')}">${ic('plus', 18)}</button>`}</th></tr>`;
-      const tr = r => `<tr><td><button class="rn" data-d="row" data-r="${r.id}">${name(r)}</button></td>${props.map(p => `<td><button data-d="cell" data-r="${r.id}" data-p="${p.id}" aria-label="${esc(p.name)}: ${esc(D.textOf(r, p, ctx))}">${show(page, r, p)}</button></td>`).join('')}<td></td></tr>`;
+      const tr = r => `<tr data-key="${r.id}"><td><button class="rn" data-d="row" data-r="${r.id}">${name(r)}</button></td>${props.map(p => `<td><button data-d="cell" data-r="${r.id}" data-p="${p.id}" aria-label="${esc(p.name)}: ${esc(D.textOf(r, p, ctx))}">${show(page, r, p)}</button></td>`).join('')}<td></td></tr>`;
+      // Rows that come later must not change the width of a column: an unseen row holds the longest text of each.
+      const longest = text => rows.reduce((a, r) => { const n = text(r).length; return n > a[1] ? [r, n] : a; }, [rows[0], -1])[0];
+      const sizer = () => `<tbody class="sizer" aria-hidden="true"><tr><td><span class="rn">${name(longest(titleOf))}</span></td>${props.map(p => `<td><span>${show(page, longest(r => D.textOf(r, p, ctx)), p)}</span></td>`).join('')}<td></td></tr></tbody>`;
       const foot = `<tr>${[D.propOf(page.db, 'title'), ...props].map(p => { const fn = v.calc[p.id]; return `<td><button data-d="calc" data-p="${p.id}">${fn ? `<small>${t('calc.' + fn)}</small> ${esc(D.total(rows, p, fn, ctx))}` : `<small class="hint_">${t('totalFn')}</small>`}</button></td>`; }).join('')}<td></td></tr>`;
-      at.innerHTML = `<div class="tw"><table class="dt"><thead>${head}</thead>${parts.map(g => `<tbody>${by ? `<tr class="grow"><td colspan="${props.length + 2}">${title(g)}</td></tr>` : ''}${g.rows.map(tr).join('')}</tbody>`).join('')}<tfoot>${foot}</tfoot></table></div>${more({ key: '' })}`;
+      at.innerHTML = `<div class="tw"><table class="dt"><thead>${head}</thead>${parts.map(g => `<tbody>${by ? `<tr class="grow"><td colspan="${props.length + 2}">${title(g)}</td></tr>` : ''}${cut(lists, g.rows, tr, 57, { tag: 'tr', first: 14, key: v.id })}</tbody>`).join('')}${lists.length ? sizer() : ''}<tfoot>${foot}</tfoot></table></div>${more({ key: '' })}`;
     } else if (v.type === 'list') {
-      at.innerHTML = parts.map(g => `${by ? title(g) : ''}<ul class="lv">${g.rows.map(r => `<li><button data-d="row" data-r="${r.id}"><b>${name(r)}</b>${facts(page, r, props)}</button></li>`).join('')}</ul>${more(g)}`).join('');
+      at.innerHTML = parts.map(g => `${by ? title(g) : ''}<ul class="lv">${cut(lists, g.rows, r => `<li data-key="${r.id}"><button data-d="row" data-r="${r.id}"><b>${name(r)}</b>${facts(page, r, props)}</button></li>`, 52, { tag: 'li', key: v.id })}</ul>${more(g)}`).join('');
     } else if (v.type === 'gallery') {
-      at.innerHTML = parts.map(g => `${by ? title(g) : ''}<div class="gv">${g.rows.map(card).join('')}</div>${more(g)}`).join('');
+      at.innerHTML = parts.map(g => `${by ? title(g) : ''}<div class="gv">${cut(lists, g.rows, card, 60, { key: v.id })}</div>${more(g)}`).join('');
       st.showFiles(at);
     } else if (v.type === 'board') {
-      at.innerHTML = by ? `<div class="bv">${parts.map(g => `<section>${title(g)}${g.rows.map(r => `<div class="bc">${card(r)}<button class="mv" data-d="moveCard" data-r="${r.id}" aria-label="${t('move')}: ${esc(titleOf(r))}">${ic('dots-three', 18)}</button></div>`).join('')}${more(g)}</section>`).join('')}</div>` : `<p class="none">${t('needGroup')}</p>`;
+      at.innerHTML = by ? `<div class="bv">${parts.map(g => `<section>${title(g)}${cut(lists, g.rows, r => `<div class="bc">${card(r)}<button class="mv" data-d="moveCard" data-r="${r.id}" aria-label="${t('move')}: ${esc(titleOf(r))}">${ic('dots-three', 18)}</button></div>`, 82, { first: 10, key: v.id })}${more(g)}</section>`).join('')}</div>` : `<p class="none">${t('needGroup')}</p>`;
     } else if (v.type === 'calendar') calendar(at, page, v, ctx, rows);
     else timeline(at, page, v, ctx, rows);
+    stop?.();
+    stop = follow(at, lists, () => { if (v.type === 'gallery') st.showFiles(at); }, !!stop);
   }
   function calendar(at, page, v, ctx, rows) {
     const p = D.propOf(page.db, v.date);
@@ -393,7 +419,7 @@ ${searching ? `<input class="field vq" type="search" value="${esc(search)}" plac
     const today = D.day(new Date()), from = D.addDays([today, ...have.map(d => d.s)].sort()[0], -3);
     // shortcut: a fixed limit of 400 days on screen; add paging if people plan further than that
     const days = Math.min(400, D.daysBetween(from, [today, ...have.map(d => d.e || d.s)].sort().at(-1)) + 14), W = 34;
-    const head = Array.from({ length: days }, (_, i) => { const s = D.addDays(from, i); return `<i class="${s === today ? 'now' : ''}">${+s.slice(8) === 1 || !i ? new Intl.DateTimeFormat(lang.now, { month: 'short', timeZone: 'UTC' }).format(Date.parse(s)) + ' ' : ''}${+s.slice(8)}</i>`; }).join('');
+    const head = Array.from({ length: days }, (_, i) => { const s = D.addDays(from, i); return `<i class="${s === today ? 'now' : ''}">${+s.slice(8) === 1 || !i ? st.dateWriter(lang.now, { month: 'short', timeZone: 'UTC' }).format(Date.parse(s)) + ' ' : ''}${+s.slice(8)}</i>`; }).join('');
     at.innerHTML = `<div class="tl_"><div class="tlg" style="width:${days * W}px"><div class="tlh">${head}</div>${dated.map(([r, d]) => `<div class="tlr">${d ? `<button class="bar_" data-d="row" data-r="${r.id}" style="left:${D.daysBetween(from, d.s) * W}px;min-width:${(D.daysBetween(d.s, d.e || d.s) + 1) * W}px"><i style="width:${(D.daysBetween(d.s, d.e || d.s) + 1) * W}px"></i>${esc(titleOf(r))}</button>` : `<button class="bar_ none_" data-d="cell" data-r="${r.id}" data-p="${p.id}">${esc(titleOf(r))}: ${t('noDate')}</button>`}</div>`).join('')}</div></div><button class="row add" data-d="new">${ic('plus', 16)}<span>${t('newRow')}</span></button>`;
   }
   function act(b) {
@@ -402,7 +428,7 @@ ${searching ? `<input class="field vq" type="search" value="${esc(search)}" plac
     const v = viewOf(page), d = b.dataset.d, r = b.dataset.r && live(b.dataset.r), p = b.dataset.p && D.propOf(page.db, b.dataset.p);
     const add = (extra, template) => open(newRow(page, { vals: fitting(page, extra), template }).id);
     if (d === 'open') open(pageId);
-    if (d === 'view') { page.db.view = b.dataset.id; save(page); draw(); }
+    if (d === 'view') { page.db.view = b.dataset.id; save(page); put(); }
     if (d === 'addView') addView(page, draw);
     if (d === 'filter') filterSheet(page, draw);
     if (d === 'sort') sortSheet(page, draw);

@@ -1,6 +1,7 @@
 // Small shared parts: icons, messages, sheets and Back.
 import { t, lang } from './i18n.js';
-import { esc, prefs, dateText } from './store.js';
+import { esc, prefs, dateText, dateWriter } from './store.js';
+import { dismiss, pullDown } from './motion.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const ic = (n, s = 20) => `<svg width="${s}" height="${s}" aria-hidden="true"><use href="icons.svg#${n}"/></svg>`;
@@ -23,7 +24,7 @@ export function layer(html, { full = false, act = {}, ready, closed } = {}) {
   const root = $('#layer'), from = swap ? open.from : document.activeElement;
   open = { closed, from, then: null };
   root.innerHTML = full ? `<div class="full" role="dialog" aria-modal="true"></div>` : `<div class="dim" data-l="close"></div><div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><button class="x" data-l="close" aria-label="${t('close')}">${ic('x', 18)}</button>${html}</div>`;
-  root.className = 'on';
+  root.className = swap ? 'on swap' : 'on';
   $('#app').inert = true;
   const box = root.lastElementChild;
   box.onclick = null;
@@ -34,7 +35,7 @@ export function layer(html, { full = false, act = {}, ready, closed } = {}) {
     act[b.dataset.l]?.(b);
   };
   if (!swap) history.pushState({ layer: 1 }, '');
-  if (!full) box.focus({ preventScroll: true });
+  if (!full) { box.focus({ preventScroll: true }); pullDown(box, () => shut()); }
   ready?.(box);
 }
 /** Closes the sheet, then runs `then`. */
@@ -49,6 +50,7 @@ export function closedByBack() {
   const o = open;
   open = null;
   const root = $('#layer');
+  dismiss(root);
   root.className = '';
   root.innerHTML = '';
   $('#app').inert = false;
@@ -71,7 +73,7 @@ export function askText(title, value, run) {
 
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export function when(ms) {
-  const fmt = o => new Intl.DateTimeFormat(lang.now, o).format(ms), age = Date.now() - ms;
+  const fmt = o => dateWriter(lang.now, o).format(ms), age = Date.now() - ms;
   if (age < 6e4) return t('now');
   if (localDay(new Date(ms)) === localDay()) return fmt({ hour: 'numeric', minute: '2-digit' });
   if (age < 6 * 864e5) return fmt({ weekday: 'long' });
@@ -84,7 +86,6 @@ export function pickFile(accept, run) {
   i.oncancel = () => i.remove();
   i.click();
 }
-export const quiet = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Gives a kept file back to the person. */
 export async function download(blob, name) {
   if (window.Android) {

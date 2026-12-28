@@ -1,11 +1,16 @@
-import { t, count, lang, setLang, topics, template } from './i18n.js';
+import { t, count, lang, setLang } from './i18n.js';
 import * as st from './store.js';
 import { $, ic, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile } from './ui.js';
 import { editor, shrink } from './editor.js';
 import { drawing } from './draw.js';
-import { databaseView, rowProps, chooseKind, makeDatabase, build } from './dbview.js';
-import { GROUPS, TEMPLATES, blocksOf } from './templates.js';
+import { databaseView, rowProps, chooseKind, makeDatabase, fillRows, sampleTable } from './dbview.js';
+import { GROUPS, TEMPLATES, blocksOf, templateOf, forYou } from './templates.js';
+import { quiet, leaving, arrive, marks, glide, cascade } from './motion.js';
+import { cut, follow } from './long.js';
+import { mascot, wake, hop } from './mascot.js';
+import { intro, swatches, greeting } from './intro.js';
 import * as sync from './sync.js';
+import { openGraph, freshGraph } from './graph.js';
 import { accountHtml, accountClick } from './account.js';
 import { exportMarkdown, exportCsv, exportHtml, exportPdf, exportAll, importPick } from './export.js';
 
@@ -20,6 +25,7 @@ function paint() {
   const dark = prefs.theme === 'dark' || (prefs.theme !== 'light' && system);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.dataset.size = prefs.textSize;
+  if (prefs.accent) document.documentElement.dataset.accent = prefs.accent; else delete document.documentElement.dataset.accent;
   $('meta[name=theme-color]').content = dark ? '#000000' : '#FFFFFF';
   window.Android?.theme(dark);
 }
@@ -31,33 +37,57 @@ const route = () => location.hash.slice(2).split('/');
 const depth = () => history.state?.n || 0; // how many screens Back can go
 export function go(hash, replace) {
   history[replace ? 'replaceState' : 'pushState']({ n: depth() + !replace }, '', hash);
+  travel(1);
+}
+/** Draws the new screen and moves it in: from the right when it is deeper, from the left when it is back. */
+let last = null, seen = 0, shownAt = '';
+const isTab = p => !p || p === 'inbox';
+function travel(dir) {
+  const page = route()[0] || '', same = isTab(page) && isTab(last);
+  if (!prefs.intro || location.hash === shownAt) return render(); // the same place does not move
+  const old = leaving();
   render();
+  arrive(same ? 0 : page === '' ? -1 : dir, old);
 }
 /** Back to the screen before, or Home when there is none. */
 const back = () => depth() ? history.back() : go('#/', true);
 addEventListener('popstate', e => {
   if (closedByBack()) return;
+  if (welcome.then) { const f = welcome.then; welcome.then = null; return f(); }
   if (prefs.ob) prefs.ob.step = e.state?.i || 0;
-  render();
+  travel(depth() < seen ? -1 : 1);
 });
 
 function render() {
+  // The same screen again: rows slide to their new place.
+  const again = last === route()[0] && last !== null, before = again ? marks(app) : new Map;
+  draw();
+  if (again) glide(app, before);
+  last = prefs.intro ? route()[0] || '' : null;
+  seen = depth();
+  shownAt = location.hash;
+}
+function draw() {
   leave();
   leave = saveNow = () => {};
   $('#print')?.remove();
   ed = null;
   const [page, id] = route();
-  if (!prefs.intro) return intro();
+  if (!prefs.intro) return intro({ app, paint, depth, make: makePage, done: welcome });
   if (page === 'n' && st.live(id)) return noteScreen(notes.get(id));
   if (page === 'search') return searchScreen(decodeURIComponent(id || ''));
-  if (page === 'settings') return settingsScreen();
+  if (page === 'settings') return settingsScreen(id);
   if (page === 'trash') return trashScreen();
+  if (page === 'graph') return graphScreen(st.live(id) ? id : '', route()[2] === 'all');
   if (page === 'templates') return templatesScreen();
   if (page === 'inbox') return inboxScreen();
   homeScreen();
 }
+const wideScreen = matchMedia('(min-width:900px)');
 const btn = (a, icon, label, c = '', size = 22, extra = '') => `<button class="${c}" data-a="${a}" aria-label="${esc(label)}" ${extra}>${ic(icon, size)}</button>`;
-const shell = main => `<div class="shell"><aside>${tabs()}<button class="row" data-a="search">${ic('magnifying-glass', 20)}<span>${t('search')}</span></button><button class="row" data-a="new">${ic('note-pencil', 20)}<span>${t('new')}</span></button>${sections()}</aside><main>${main}</main></div>`;
+// Phones do not show the side list, so they do not build it.
+const side = () => wideScreen.matches ? `${tabs()}<button class="row" data-a="search">${ic('magnifying-glass', 20)}<span>${t('search')}</span></button><button class="row" data-a="new">${ic('note-pencil', 20)}<span>${t('new')}</span></button>${sections()}` : '';
+const shell = main => `<div class="shell"><aside>${side()}</aside><main>${main}</main></div>`;
 
 // One click handler for the page. A button names its action in data-a.
 app.addEventListener('click', e => {
@@ -67,10 +97,10 @@ app.addEventListener('click', e => {
   if (b) actions[b.dataset.a]?.(b);
 });
 const actions = {
-  back, home: () => go('#/'), inbox: () => go('#/inbox'), search: () => go('#/search'),
+  back, home: () => go('#/'), gallery: () => go('#/templates'), inbox: () => go('#/inbox'), search: () => go('#/search'),
   new: () => create(),
-  space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
-    act: { today: () => shut(today), templates: () => shut(() => go('#/templates')), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
+  space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('graph', 'graph', t('graph'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
+    act: { today: () => shut(today), templates: () => shut(() => go('#/templates')), graph: () => shut(() => { freshGraph(); go('#/graph'); }), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
   }),
   fold: b => { flip(prefs.closed, b.dataset.id); render(); },
   toggle: b => { flip(prefs.open, b.dataset.id); render(); },
@@ -107,24 +137,27 @@ const tabs = () => `<header class="top"><button class="space" data-a="space" ari
 function treeRow(n, seen) {
   const open = prefs.open.includes(n.id) && !seen.has(n.id), name = titleOf(n), here = route()[0] === 'n' && route()[1] === n.id;
   const kids = open && !n.db ? st.childrenOf(n.id) : []; // rows show in their database, not in the tree
-  return `<li><div class="tr" ${here ? 'aria-current="page"' : ''}>${btn('toggle', open ? 'caret-down' : 'caret-right', t('expand', { t: name }), 'tg', 17, `data-id="${n.id}" aria-expanded="${open}"`)}<a href="#/n/${n.id}">${pageIcon(n)}<span>${esc(name)}</span></a>${btn('pageMenu', 'dots-three', t('pageOptions', { t: name }), '', 21, `data-id="${n.id}"`)}${btn('sub', 'plus', t('addInside', { t: name }), '', 19, `data-id="${n.id}"`)}</div>${open ? kids.length ? `<ul>${kids.map(x => treeRow(x, new Set([...seen, n.id]))).join('')}</ul>` : `<p class="nokid">${t('noInside')}</p>` : ''}</li>`;
+  return `<li><div class="tr" data-key="${n.id}" ${here ? 'aria-current="page"' : ''}>${btn('toggle', open ? 'caret-down' : 'caret-right', t('expand', { t: name }), 'tg', 17, `data-id="${n.id}" aria-expanded="${open}"`)}<a href="#/n/${n.id}">${pageIcon(n)}<span>${esc(name)}</span></a>${btn('pageMenu', 'dots-three', t('pageOptions', { t: name }), '', 21, `data-id="${n.id}"`)}${btn('sub', 'plus', t('addInside', { t: name }), '', 19, `data-id="${n.id}"`)}</div>${open ? kids.length ? `<ul>${kids.map(x => treeRow(x, new Set([...seen, n.id]))).join('')}</ul>` : `<p class="nokid">${t('noInside')}</p>` : ''}</li>`;
 }
 function section(key, inner, extra = '') {
   const shut_ = prefs.closed.includes(key);
-  return `<section class="sec s-${key}"><header><button class="st" data-a="fold" data-id="${key}" aria-expanded="${!shut_}">${t(key)}${ic(shut_ ? 'caret-right' : 'caret-down', 14)}</button>${extra}</header>${shut_ ? '' : inner}</section>`;
+  return `<section class="sec s-${key}"><header data-key="head"><button class="st" data-a="fold" data-id="${key}" aria-expanded="${!shut_}">${t(key)}${ic(shut_ ? 'caret-right' : 'caret-down', 14)}</button>${extra}</header>${shut_ ? '' : inner}</section>`;
 }
 function sections() {
   const all = listed(), tree = list => `<ul class="tree">${list.map(n => treeRow(n, new Set())).join('')}</ul>`;
   const favs = all.filter(n => n.pin).sort((a, b) => a.created - b.created), roots = all.filter(n => !st.parentOf(n)).sort((a, b) => a.created - b.created);
   return (favs.length ? section('favorites', tree(favs)) : '')
-    + section('private', (roots.length ? tree(roots) : '') + `<button class="row add" data-a="new">${ic('plus', 19)}<span>${t('new')}</span></button>`, btn('new', 'plus', t('new'), 'plus', 20));
+    + section('private', (roots.length ? tree(roots) : '') + `<button class="row add" data-key="add" data-a="new">${ic('plus', 19)}<span>${t('new')}</span></button>`, btn('new', 'plus', t('new'), 'plus', 20));
 }
-const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}"><span class="cv">${n.cover ? art(n.cover) : ''}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
+const TONES = Object.values(GROUPS);
+const tone = id => TONES[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length]; // a page keeps its colour
+const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}" data-key="${n.id}"><span class="cv" data-tone="${tone(n.id)}">${n.cover ? art(n.cover) : ''}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
 const dock = () => `<div class="dock"><button class="find" data-a="search">${ic('magnifying-glass', 22)}<span>${t('search')}</span></button>${btn('new', 'note-pencil', t('new'), 'make', 25)}</div>`;
 
 function homeScreen() {
   const recents = listed().sort((a, b) => b.updated - a.updated).slice(0, 10);
-  app.innerHTML = shell(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}<div class="phone">${sections()}</div></div>${dock()}
+  const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1>`, empty = `<div class="calm first"><h1>${t('e.title')}</h1><p>${t('e.sub')}</p><button class="lnk" data-a="gallery">${t('templates')}</button></div><div class="peek_">${mascot('look', 150, 'peek')}</div>`;
+  app.innerHTML = shell(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
 ${prefs.tip && recents.length ? `<div class="hint"><span>${t('hint')}</span>${btn('tip', 'x', t('closeTip'), '', 14)}</div>` : ''}`);
   st.showFiles(app);
   const box = $('.scroll');
@@ -137,21 +170,19 @@ function inboxScreen() {
 // A long press on a page opens its menu.
 app.addEventListener('contextmenu', e => { const c = e.target.closest('.rc[data-id]'); if (c) { e.preventDefault(); noteMenu(notes.get(c.dataset.id)); } });
 
-// ---- Cards: the preview in the introduction
+// ---- Covers and stickers
 const art = (cover, c = '') => cover.startsWith('file:') ? `<img class="art ${c}" data-file="${esc(cover.slice(5))}" alt="">` : `<img class="art ${c}" src="art/${esc(cover.slice(4))}.webp" alt="" draggable="false">`;
 const sticker = s => `<img class="stk" src="stickers/${esc(s)}.svg" alt="">`;
-function card(n) {
-  const full = n.cover === 'art:rain', picture = n.cover ? art(n.cover) : '';
-  return `<div class="card ${full ? 'fullc' : ''}">${full ? picture : ''}<div class="ct"><time>${when(n.updated)}</time><h3>${esc(titleOf(n))}</h3></div>${full ? '' : picture ? `<div class="pic">${picture}</div>` : ''}${n.sticker ? sticker(n.sticker) : ''}</div>`;
-}
 
 // ---- One page
 const crumbs = n => { const out = []; for (let p = st.parentOf(n); p; p = st.parentOf(p)) out.unshift(p); return out; };
 function noteScreen(n) {
   const isDb = !!n.db, isRow = !!st.live(n.parent)?.db;
-  app.innerHTML = shell(`<div class="note ${isDb ? 'isdb' : ''} ${n.locked ? 'locked' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>${st.parentOf(n) ? `<nav class="path" aria-label="${t('path')}"><a href="#/">${t('home')}</a>${crumbs(n).map(x => `<a href="#/n/${x.id}">${x.icon ? esc(x.icon) + ' ' : ''}${esc(titleOf(x))}</a>`).join('')}</nav>` : ''}
+  app.innerHTML = shell(`<div class="note ${quiet() || wideScreen.matches ? '' : 'opening'} ${isDb ? 'isdb' : ''} ${n.locked ? 'locked' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>${st.parentOf(n) ? `<nav class="path" aria-label="${t('path')}"><a href="#/">${t('home')}</a>${crumbs(n).map(x => `<a href="#/n/${x.id}">${x.icon ? esc(x.icon) + ' ' : ''}${esc(titleOf(x))}</a>`).join('')}</nav>` : ''}
 <div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div>${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div><div class="use"></div></article></div>
 <div class="bar" role="toolbar" aria-label="${t('add')}"></div></div>`);
+  const page = $('.note');
+  setTimeout(() => page.classList.remove('opening'), 380); // the lines below the screen come after the slide
   if (prefs.last !== n.id) { prefs.last = n.id; st.savePrefs(); }
   $('.path')?.scrollTo(1e4, 0);
   const title = $('.title'), size = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
@@ -162,7 +193,7 @@ function noteScreen(n) {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
     $('.crumb').innerHTML = `<b>${esc(titleOf(n))}</b><small>${parent ? esc(titleOf(parent)) : ic('lock-simple', 13) + t('private')}</small>`;
     $('.meta').innerHTML = tags.map(x => `<a href="#/search/${encodeURIComponent(x)}">#${esc(x)}</a>`).join('') + (links.length && !n.nolinks ? `<button data-n="links">${ic('link', 17)}${count('linked', links.length)}</button>` : '');
-    $('.use').innerHTML = isDb || isRow || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="chips">${topics.map(x => `<button data-n="use" data-id="${x}">${t(x)}</button>`).join('')}<button data-n="db">${t('db')}</button><button data-n="templates">${t('moreTemplates')}</button></div>`;
+    $('.use').innerHTML = isDb || isRow || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="chips">${suggested().map(x => `<button data-n="use" data-id="${x.id}"><i class="emo">${x.icon}</i>${esc(inLang(x.title))}</button>`).join('')}<button data-n="db">${t('db')}</button><button data-n="templates">${t('moreTemplates')}</button></div>`;
   }
   function look() {
     const c = $('.cov');
@@ -196,7 +227,7 @@ function noteScreen(n) {
     if (a === 'links') layer(`<h1>${count('linked', st.backlinks(n.id).length)}</h1>${st.backlinks(n.id).map(x => row('open', 'file-text', titleOf(x), `data-id="${x.id}"`)).join('')}`, { act: { open: x => shut(() => go('#/n/' + x.dataset.id)) } });
     if (a === 'db') chooseKind(kind => { makeDatabase(n, kind); render(); });
     if (a === 'templates') go('#/templates');
-    if (a === 'use') { const x = template(b.dataset.id); n.title = title.value = x.title; size(); ed.load(x.blocks); touch(); }
+    if (a === 'use') { const x = fromTemplate(templateOf(b.dataset.id)); n.title = title.value = x.title; n.icon = x.icon; look(); ed.load(x.blocks); touch(); }
   };
   const hidden = () => { if (document.hidden) { ed?.flush(); save(); } };
   document.addEventListener('visibilitychange', hidden);
@@ -231,7 +262,7 @@ function noteMenu(n, changed) {
   const flip_ = (k, b) => { const on = !n[k]; b.setAttribute('aria-checked', k === 'nolinks' ? !on : on); apply({ [k]: on }); };
   const options = sw('small', 'text-aa', 'smallText', n.small) + sw('wide', 'arrows-down-up', 'fullWidth', n.wide) + (n.db ? '' : sw('locked', 'lock-simple', 'lockPage', n.locked)) + sw('nolinks', 'link', 'backlinks', !n.nolinks);
   const words = (`${n.title} ${st.plain(n)}`.match(/[\p{L}\p{N}]+/gu) || []).length;
-  layer(`<h1>${t('actions')}</h1>${fonts}${group(options)}${group(tools)}${group(row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + row('share', 'export', t('share')) + row('copy', 'clipboard', t('copyPage')) + row('dup', 'copy', t('duplicate')) + row('move', 'arrow-elbow-up-right', t('move')) + (st.live(n.parent)?.db ? row('asTemplate', 'file-plus', t('asTemplate')) : '') + row('del', 'trash', t('del'), 'data-bad'))}${group(row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover')) + row('path', 'folder', t('path')))}<p class="words">${count('words', words)}</p>`, {
+  layer(`<h1>${t('actions')}</h1>${fonts}${group(options)}${group(tools)}${group(row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + row('share', 'export', t('share')) + row('copy', 'clipboard', t('copyPage')) + row('dup', 'copy', t('duplicate')) + row('move', 'arrow-elbow-up-right', t('move')) + (st.live(n.parent)?.db ? row('asTemplate', 'file-plus', t('asTemplate')) : '') + row('del', 'trash', t('del'), 'data-bad'))}${group(row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover')) + row('path', 'folder', t('path')) + row('graph', 'graph', t('graph.see')))}<p class="words">${count('words', words)}</p>`, {
     act: {
       font: b => { press(b); apply({ font: b.dataset.id }); },
       small: b => flip_('small', b), wide: b => flip_('wide', b), nolinks: b => flip_('nolinks', b),
@@ -264,6 +295,7 @@ function noteMenu(n, changed) {
       icon: () => pickIcon(n, apply),
       cover: () => decorate(n, apply),
       path: () => showPath(n),
+      graph: () => shut(() => { freshGraph(); go('#/graph/' + n.id); }),
     },
   });
 }
@@ -292,31 +324,68 @@ function exportSheet(n) {
 
 // ---- Template gallery
 const inLang = pair => pair[lang.now === 'id' ? 1 : 0];
-const fromTemplate = x => st.newNote({ title: inLang(x.title), icon: x.icon, ...(x.lines && { blocks: blocksOf(inLang(x.lines)) }) });
+const fromTemplate = (x, extra) => st.newNote({ title: inLang(x.title), icon: x.icon, cover: 'art:' + x.art, ...(x.lines && { blocks: blocksOf(inLang(x.lines), GROUPS[x.group]) }), ...extra });
+/** Makes a page from a template, or an empty page when there is no template. */
+async function makePage(id, extra) {
+  const x = templateOf(id), page = x ? fromTemplate(x, extra) : st.newNote(extra);
+  if (x?.db) { makeDatabase(page, x.db); fillRows(page, x.rows, lang.now === 'id' ? 1 : 0); }
+  await st.saveNote(page);
+  return page;
+}
+/** Six templates for a new page: what the person uses Notti for comes first. */
+const suggested = () => [...new Set([...forYou(prefs.uses), ...['shopping', 'journal', 'trip', 'class', 'recipe', 'idea'].map(templateOf)])].filter(x => x.lines).slice(0, 6);
+/** Blocks as a picture of the page: the same look as the editor, but nothing to edit. */
+function pageHtml(blocks) {
+  const nums = st.numbers(blocks);
+  return blocks.map((b, i) => {
+    const at = `class="b" data-t="${b.t}" ${b.k ? `data-k="${b.k}"` : ''} ${b.i ? `data-i="${b.i}"` : ''} ${b.done ? 'data-done="1"' : ''} ${b.t === 'callout' ? `data-emo="${esc(b.e || '💡')}"` : ''} ${nums[i] ? `data-num="${nums[i]}"` : ''}`;
+    if (b.t === 'hr') return `<div ${at}><hr></div>`;
+    if (b.t === 'table') return `<div ${at}><div class="ts"><table class="${b.plain ? 'plain_' : ''}">${b.r.map(r => `<tr>${r.map(c => `<td>${c || '&nbsp;'}</td>`).join('')}</tr>`).join('')}</table></div></div>`;
+    return st.TYPES.includes(b.t) ? `<div ${at}>${b.h || '<br>'}</div>` : '';
+  }).join('');
+}
+const insideOf = (built, own, max) => built?.db ? sampleTable(built.db, built.rows, lang.now === 'id' ? 1 : 0) : pageHtml((built ? fromTemplate(built) : own).blocks.slice(0, max));
+let only = ''; // the group on show
 function templatesScreen() {
-  const item = (id, icon, name) => `<button class="row" data-t_="${esc(id)}">${icon}<span>${esc(name)}</span></button>`;
-  const mine = st.ownTemplates();
-  app.innerHTML = shell(`<div class="scroll plain"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('templates')}</h1></header>
-${mine.length ? `<h2>${t('yourTemplates')}</h2>${group(mine.map(n => item(n.id, pageIcon(n), n.tpl)).join(''))}` : `<p class="lead">${t('noOwnTemplates')}</p>`}
-${GROUPS.map(g => `<h2>${t('tg.' + g)}</h2>${group(TEMPLATES.filter(x => x.group === g).map(x => item(x.id, `<i class="emo">${x.icon}</i>`, inLang(x.title))).join(''))}`).join('')}</div>`);
+  const card = (id, icon, name, colour, inner) => `<button class="tc" data-t_="${esc(id)}" data-key="${esc(id)}" data-tone="${colour}" aria-label="${esc(name)}"><span class="mini" aria-hidden="true"><span class="body">${inner}</span></span><b>${icon}<span>${esc(name)}</span></b></button>`;
+  const built = x => card(x.id, `<i class="emo">${x.icon}</i>`, inLang(x.title), GROUPS[x.group], insideOf(x, null, 5));
+  const mine = st.ownTemplates(), you = forYou(prefs.uses).slice(0, 6), groups = Object.keys(GROUPS);
+  const part = (title, cards, c = '') => `<section class="tgr"><h2>${title}</h2><div class="tcs ${c}">${cards.join('')}</div></section>`;
+  const list = all => {
+    const own = mine.length ? part(t('yourTemplates'), mine.map(n => card(n.id, pageIcon(n), n.tpl, tone(n.id), n.db ? '' : insideOf(null, n, 5)))) : '';
+    if (only) return part(t('tg.' + only), TEMPLATES.filter(x => x.group === only).map(built));
+    return (you.length ? part(t('forYou'), you.map(built), 'side') : '') + own + (all ? groups : groups.slice(0, 1)).map(g => part(t('tg.' + g), TEMPLATES.filter(x => x.group === g).map(built))).join('') + (mine.length || !all ? '' : `<p class="lead">${t('noOwnTemplates')}</p>`);
+  };
+  const whole = quiet() || wideScreen.matches; // on a phone the lower groups come after the slide
+  app.innerHTML = shell(`<div class="scroll plain gal"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('templates')}</h1></header><div class="chips flt_" role="group">${['', ...groups].map(g => `<button data-g="${g}" aria-pressed="${g === only}">${t(g ? 'tg.' + g : 'all')}</button>`).join('')}</div><div class="tl__">${list(whole)}</div></div>`);
+  const box = $('.tl__');
+  if (!whole && !only) setTimeout(() => {
+    if (!box.isConnected || only) return;
+    const more = document.createElement('template'), have = box.querySelectorAll('.tgr').length;
+    more.innerHTML = list(true);
+    const rest = [...more.content.children].slice(have), next = () => { if (!box.isConnected || only || !rest.length) return; box.append(rest.shift()); setTimeout(next, 40); };
+    next();
+  }, 360);
   $('.scroll').onclick = e => {
-    const id = e.target.closest('[data-t_]')?.getAttribute('data-t_');
-    if (!id) return;
-    const built = TEMPLATES.find(x => x.id === id), own = !built && notes.get(id);
-    if (built || own) templateSheet(built, own);
+    const g = e.target.closest('[data-g]');
+    if (g) {
+      only = g.dataset.g;
+      $('.flt_').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === g));
+      g.scrollIntoView({ block: 'nearest', inline: 'center', behavior: quiet() ? 'auto' : 'smooth' });
+      $('.tl__').innerHTML = list(true);
+      $('.scroll').scrollTop = 0;
+      cascade($('.tl__').querySelectorAll('.tc'), { y: 10, step: 30, ms: 240 });
+      return;
+    }
+    const id = e.target.closest('[data-t_]')?.getAttribute('data-t_'), x = templateOf(id), own = !x && notes.get(id);
+    if (x || own) templateSheet(x, own);
   };
 }
 function templateSheet(built, own) {
-  const name = built ? inLang(built.title) : own.tpl;
-  const about = built?.db ? `<pre class="preview">${esc([t('nameCol'), ...build(built.db).props.map(p => p.name)].join('\n'))}</pre>` : previewOf(built ? fromTemplate(built) : own).replace(/>[^\n<]*\n+/, '>'); // the sheet already shows the name
-  layer(`<h1>${esc(name)}</h1>${about}<button class="cta wide" data-l="use">${t('useTemplate')}</button>${own ? group(row('rename', 'pencil-simple-line', t('rename')) + row('kill', 'trash', t('removeItem'), 'data-bad')) : ''}`, {
+  const name = built ? inLang(built.title) : own.tpl, colour = built ? GROUPS[built.group] : tone(own.id), icon = built ? built.icon : own.icon;
+  layer(`<h1>${esc(name)}</h1><div class="paper" data-tone="${colour}"><div class="sheet_">${icon ? `<i class="pgi">${esc(icon)}</i>` : ''}<h2>${esc(built ? name : own.title || name)}</h2><div class="body">${own?.db ? `<p>${t('db')}</p>` : insideOf(built, own)}</div></div></div><button class="cta wide" data-l="use">${t('useTemplate')}</button>${own ? group(row('rename', 'pencil-simple-line', t('rename')) + row('kill', 'trash', t('removeItem'), 'data-bad')) : ''}`, {
     act: {
-      use: () => shut(async () => {
-        let page;
-        if (own) page = await st.duplicate(own, own.title, '');
-        else { page = fromTemplate(built); if (built.db) makeDatabase(page, built.db); else await st.saveNote(page); }
-        go('#/n/' + page.id);
-      }),
+      use: () => shut(async () => go('#/n/' + (own ? await st.duplicate(own, own.title, '') : await makePage(built.id)).id)),
       rename: () => askText(t('rename'), own.tpl, v => { own.tpl = v; st.saveNote(own).then(render, () => {}); }),
       kill: () => shut(() => confirmSheet(t('delTemplate.q', { t: name }), t('delTemplate.w'), t('removeItem'), async () => { await st.eraseTree(own); render(); })),
     },
@@ -358,6 +427,7 @@ function searchScreen(tag) {
   if (tag) find.q = tag;
   app.innerHTML = shell(`<div class="scroll sr" aria-live="polite"></div><div class="sf"><div class="sfi">${ic('magnifying-glass', 22)}<input type="text" inputmode="search" enterkeyhint="search" value="${esc(find.q)}" placeholder="${t('s.ph')}" aria-label="${t('s.ph')}" autocomplete="off"><button class="flt" aria-label="${t('s.filter')}">${ic('funnel-simple', 22)}</button></div><button class="clr" data-a="back" aria-label="${t('s.clear')}">${ic('x', 22)}</button></div>`);
   const input = $('.sf input'), out = $('.sr');
+  let stop = () => {};
   const where = n => { const p = st.parentOf(n); return t('s.in', { t: p ? titleOf(p) : t('private') }); };
   const line = (n, words) => `<li><a href="#/n/${n.id}"><span class="th">${pageIcon(n)}</span><span><b>${esc(titleOf(n))}</b><small>${words}</small></span></a></li>`;
   const mark = h => esc(h.before) + (h.hit ? `<mark>${esc(h.hit)}</mark>` : '') + esc(h.after);
@@ -370,32 +440,46 @@ function searchScreen(tag) {
     const q = find.q = input.value, titled = n => titleOf(n).toLowerCase().includes(q.trim().toLowerCase());
     $('.flt').setAttribute('aria-pressed', find.titles || find.newest);
     let html = `<h1>${t('search')}</h1>`;
+    const lists = [];
     if (!q.trim()) {
       const all = listed().sort((a, b) => b.updated - a.updated).slice(0, 50);
       for (const k of ['today', 'yesterday', 'week', 'older']) html += list(t(k), all.filter(n => age(n.updated) === k).map(n => line(n, esc(where(n)))));
     } else {
       let hits = st.search(q).map(h => [notes.get(h.id), h]).filter(([n]) => n && (!find.titles || titled(n)));
       if (find.newest) hits.sort((a, b) => b[0].updated - a[0].updated);
-      html += hits.length ? list('', hits.map(([n, h]) => line(n, `${mark(h) || esc(where(n))}`))) : `<p class="none">${esc(t('s.none', { q }))}</p>`;
+      html += hits.length ? list('', [cut(lists, hits, ([n, h]) => line(n, `${mark(h) || esc(where(n))}`), 61, { tag: 'li', first: 14 })]) : `<div class="calm">${mascot('curious', 96)}<p>${esc(t('s.none', { q }))}</p></div>`;
     }
     out.innerHTML = html;
+    stop();
+    stop = follow(out, lists);
   }
   $('.flt').onclick = () => {
     const opt = (k, label) => `<button class="row" data-l="${k}" role="switch" aria-checked="${find[k]}">${ic(k === 'titles' ? 'text-t' : 'arrows-down-up', 22)}<span>${label}</span><i class="sw"></i></button>`;
     const set = k => b => { find[k] = !find[k]; b.setAttribute('aria-checked', find[k]); draw(); };
     layer(`<h1>${t('s.filter')}</h1>${group(opt('titles', t('s.titles')) + opt('newest', t('s.newest')))}`, { act: { titles: set('titles'), newest: set('newest') } });
   };
-  input.oninput = draw;
+  // Fast typing: one search for a few letters, not one for each letter.
+  let wait = 0;
+  input.oninput = () => { find.q = input.value; clearTimeout(wait); wait = setTimeout(() => { if (input.isConnected) draw(); }, 110); };
   input.onkeydown = e => { if (e.key === 'Enter') input.blur(); };
   draw();
   input.focus();
+}
+
+// ---- Graph
+function graphScreen(id, all) {
+  const head = `<header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('graph')}</h1>`;
+  if (!listed().length) { app.innerHTML = shell(`<div class="scroll plain">${head}</header><div class="calm">${mascot('look', 96)}<p>${t('graph.empty')}</p></div></div>`); return; }
+  app.innerHTML = shell('<div class="graph"></div>');
+  // The two views change places, so Back leaves the graph.
+  leave = openGraph($('.graph'), { id, all, head, go, again: render, show: x => { history.replaceState(history.state, '', `#/graph/${id}${x ? '/all' : ''}`); render(); } });
 }
 
 // ---- Trash
 function trashScreen() {
   // A page that went to Trash with its parent shows as part of the parent.
   const list = [...notes.values()].filter(n => n.deleted && notes.get(n.parent)?.deleted !== n.deleted).sort((a, b) => b.deleted - a.deleted);
-  app.innerHTML = shell(`<div class="scroll plain"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('trash')}</h1></header><p class="lead">${list.length ? t('trash.sub') : t('trash.empty')}</p>${list.length ? `<ul class="hits">${list.map(n => `<li><button class="tr1" data-id="${n.id}"><span class="th">${pageIcon(n)}</span><span><b>${esc(titleOf(n))}</b><small>${esc(st.plain(n).slice(0, 80))}</small></span><time>${when(n.deleted)}</time></button></li>`).join('')}</ul>` : ''}</div>`);
+  app.innerHTML = shell(`<div class="scroll plain"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('trash')}</h1></header>${list.length ? `<p class="lead">${t('trash.sub')}</p>` : `<div class="calm">${mascot('sleepy', 96)}<p>${t('trash.empty')}</p></div>`}${list.length ? `<ul class="hits">${list.map(n => `<li><button class="tr1" data-id="${n.id}"><span class="th">${pageIcon(n)}</span><span><b>${esc(titleOf(n))}</b><small>${esc(st.plain(n).slice(0, 80))}</small></span><time>${when(n.deleted)}</time></button></li>`).join('')}</ul>` : ''}</div>`);
   $('.scroll').onclick = e => {
     const n = notes.get(e.target.closest('.tr1')?.dataset.id);
     if (n) layer(`<h1>${esc(titleOf(n))}</h1>${group(row('restore', 'arrow-counter-clockwise', t('restore')) + row('kill', 'trash', t('forever'), 'data-bad'))}`, {
@@ -412,48 +496,77 @@ function trashScreen() {
   };
 }
 
-// ---- Settings
-function settingsScreen() {
-  const item = (k, control, about = k + '.d') => `<div class="set"><span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span>${control}</div>`;
-  const select = (k, now, options) => `<select data-k="${k}" aria-label="${t(k)}">${options.map(([v, label]) => `<option value="${v}" ${v === now ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
-  const button = (a, i, k, about = k + '.d') => `<button class="row big" data-s="${a}" ${a === 'erase' ? 'data-bad' : ''}>${ic(i, 24)}<span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span></button>`;
+// ---- Settings: a short list of topics. Each one opens its own page; a wide screen shows both side by side.
+wideScreen.onchange = () => { const x = $('aside'); if (x) x.innerHTML = side(); if (route()[0] === 'settings' && !$('#layer').classList.contains('on')) render(); };
+const THEME_NAMES = { system: 'automatic', light: 'light', dark: 'dark' };
+function settingsScreen(id) {
+  const wide = wideScreen.matches, names = { en: 'English', id: 'Indonesia' };
+  const block = (title, body) => `<section class="blk">${title ? `<h2>${t(title)}</h2>` : ''}<div class="box_">${body}</div></section>`;
+  const line = (k, control, about = '') => `<div class="set"><span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span>${control}</div>`;
+  const pick = (k, now, options) => `<div class="seg" role="group" aria-label="${t(k)}">${options.map(([v, label]) => `<button data-s="pick" data-k="${k}" data-id="${v}" aria-pressed="${v === now}">${label}</button>`).join('')}</div>`;
+  const tall = (k, control) => `<div class="set tall"><b>${t(k)}</b>${control}</div>`;
+  const button = (a, i, k, about = '') => `<button class="row big" data-s="${a}">${ic(i, 22)}<span><b>${t(k)}</b>${about ? `<small>${t(about)}</small>` : ''}</span></button>`;
   const text = (k, label) => `<input class="in_" data-k="${k}" maxlength="40" value="${esc(prefs[k])}" aria-label="${t(label)}" placeholder="${t(label)}">`;
-  const part = (title, body) => `<h2>${t(title)}</h2>${group(body)}`;
-  const face = prefs.photo ? `<img data-file="${esc(prefs.photo)}" alt="">` : ic('image', 22);
-  const box = $('.scroll.plain.settings'), at = box?.scrollTop || 0;
-  app.innerHTML = shell(`<div class="scroll plain settings"><header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t('settings')}</h1></header>
-${part('account', `<div class="set who"><button class="face" data-s="photo" aria-label="${t('photoPick')}">${face}</button>${text('name', 'yourName')}</div>${prefs.photo ? `<button class="lnk" data-s="nophoto">${t('photoDrop')}</button>` : ''}<div class="acct">${accountHtml()}</div>`)}
-${part('spaceH', `<div class="set who"><button class="face" data-s="spaceIcon" aria-label="${t('changeIcon')}">${spaceMark()}</button>${text('space', 'spaceName')}</div>`)}
-${part('preferences', item('theme', select('theme', prefs.theme, ['system', 'light', 'dark'].map(x => [x, t(x)]))) + item('language', select('language', lang.now, [['en', 'English'], ['id', 'Indonesia']])) + item('textSize', select('textSize', prefs.textSize, ['s', 'm', 'l'].map(x => [x, t('size.' + x)]))) + item('startPage', select('startPage', prefs.start, ['home', 'last', 'today'].map(x => [x, t('start.' + x)]))) + item('weekStart', select('weekStart', String(prefs.week), [['0', t('sunday')], ['1', t('monday')]])) + item('dateStyle', select('dateStyle', prefs.dates, [['auto', t('system')], ['dmy', '31/12/2026'], ['mdy', '12/31/2026'], ['ymd', '2026-12-31']])))}
-<h2>${t('offline')}</h2><p class="lead">${t('offlineAll')} <span class="use2"></span></p>
-${part('transfer', button('import', 'upload-simple', 'importPages') + button('exportAll', 'download-simple', 'exportAll') + button('backup', 'download-simple', 'backup') + button('restoreB', 'upload-simple', 'restoreB') + button('trash', 'trash', 'trash', ''))}
-<h2>${t('privacy')}</h2><p class="lead">${t('privacyText')}</p>
-${part('help', button('howto', 'lightbulb', 'howto', '') + button('news', 'star', 'news', '') + button('intro', 'arrow-counter-clockwise', 'intro', ''))}
-${part('danger', button('erase', 'trash', 'erase'))}<p class="lead">${t('licences')}</p></div>`);
+  const face = prefs.photo ? `<img data-file="${esc(prefs.photo)}" alt="">` : prefs.name ? `<b>${esc([...prefs.name][0].toUpperCase())}</b>` : mascot('normal', 30);
+  const pages = {
+    you: ['account', () => block('', `<div class="set who"><button class="face" data-s="photo" aria-label="${t('photoPick')}">${face}</button>${text('name', 'yourName')}</div>${prefs.photo ? `<button class="row" data-s="nophoto">${ic('x', 20)}<span>${t('photoDrop')}</span></button>` : ''}`) + block('syncH', `<div class="acct">${accountHtml()}</div>`)],
+    look: ['appearance', () => `<div class="pv" aria-hidden="true"><b>${esc(greeting(prefs.name))}</b><div class="body">${pageHtml([{ t: 'todo', h: t('q.a'), done: true }, { t: 'todo', h: t('q.b') }])}</div><em>${t('new')}</em></div>` + block('', tall('theme', pick('theme', prefs.theme, Object.entries(THEME_NAMES).map(([k, v]) => [k, t(v)]))) + tall('accent', swatches('data-s="accent"')) + tall('textSize', pick('textSize', prefs.textSize, ['s', 'm', 'l'].map(x => [x, t('size.' + x)]))))],
+    lang: ['langDates', () => block('', tall('language', pick('language', lang.now, Object.entries(names)))) + block('dates', line('dateStyle', `<select data-k="dateStyle" aria-label="${t('dateStyle')}">${[['auto', t('automatic')], ['dmy', '31/12/2026'], ['mdy', '12/31/2026'], ['ymd', '2026-12-31']].map(([v, label]) => `<option value="${v}" ${v === prefs.dates ? 'selected' : ''}>${label}</option>`).join('')}</select>`) + tall('weekStart', pick('weekStart', String(prefs.week), [['0', t('sunday')], ['1', t('monday')]])))],
+    start: ['startSpace', () => block('startPage', `<div class="opn_">${[['home', 'house'], ['today', 'calendar-blank'], ['last', 'clock-counter-clockwise']].map(([k, i]) => `<button class="row big" data-s="pick" data-k="startPage" data-id="${k}" aria-pressed="${prefs.start === k}">${ic(i, 22)}<span><b>${t('start.' + k)}</b><small>${t('open.' + k)}</small></span><i class="tk">${ic('check', 15)}</i></button>`).join('')}</div>`) + block('spaceH', `<div class="set who"><button class="face" data-s="spaceIcon" aria-label="${t('changeIcon')}">${spaceMark()}</button>${text('space', 'spaceName')}</div>`)],
+    files: ['backupFiles', () => block('backupH', button('backup', 'download-simple', 'backup', 'backup.d') + button('restoreB', 'upload-simple', 'restoreB', 'restoreB.d')) + block('transfer', button('import', 'upload-simple', 'importPages', 'importPages.d') + button('exportAll', 'download-simple', 'exportAll', 'exportAll.d')) + `<p class="lead use2"></p>`],
+    help: ['help', () => block('', button('howto', 'lightbulb', 'howto') + button('news', 'star', 'news') + button('intro', 'arrow-counter-clockwise', 'intro'))],
+    privacy: ['privacyLic', () => block('privacy', `<p class="say">${t('privacyText')}</p>`) + block('offline', `<p class="say">${t('offlineAll')}</p>`) + block('licencesH', `<p class="say">${t('licences')}</p>`)],
+  };
+  const open = Object.hasOwn(pages, id) ? id : wide ? 'you' : '';
+  const link = (k, i, title, now = '') => `<button class="row" data-s="${k === 'trash' ? 'trash' : 'open'}" data-id="${k}" ${open === k ? 'aria-current="page"' : ''}>${ic(i, 22)}<span>${t(title)}</span><small>${esc(now)}</small>${ic('caret-right', 15)}</button>`;
+  const binned = [...notes.values()].filter(n => n.deleted && notes.get(n.parent)?.deleted !== n.deleted).length;
+  const list = () => `<section class="blk"><div class="box_"><button class="row me" data-s="open" data-id="you" ${open === 'you' ? 'aria-current="page"' : ''}><i class="face">${face}</i><span><b>${esc(prefs.name || t('yourName'))}</b><small>${esc(sync.status.email || t('syncOff'))}</small></span>${ic('caret-right', 15)}</button></div></section>`
+    + block('personalise', link('look', 'palette', 'appearance', `${t(THEME_NAMES[prefs.theme])}, ${t('a.' + (prefs.accent || 'ink'))}`) + link('lang', 'globe', 'langDates', names[lang.now]) + link('start', 'house', 'startSpace', t('start.' + prefs.start)))
+    + block('yourData', link('files', 'download-simple', 'backupFiles') + link('trash', 'trash', 'trash', binned || ''))
+    + block('about', link('help', 'lightbulb', 'help') + link('privacy', 'lock-simple', 'privacyLic'))
+    + `<section class="blk"><div class="box_"><button class="row" data-s="erase" data-bad>${ic('trash', 22)}<span>${t('erase')}</span></button></div></section>`;
+  const head = title => `<header class="hd">${btn('back', 'caret-left', t('back'))}<h1>${t(title)}</h1></header>`;
+  const page = () => `<div class="part">${pages[open][1]()}</div>`;
+  const at = $('.settings') && settingsScreen.at === open ? [...document.querySelectorAll('.settings, .settings .col')].map(x => x.scrollTop) : [];
+  settingsScreen.at = open;
+  app.innerHTML = shell(wide ? `<div class="plain settings two"><div class="col">${head('settings')}${list()}</div><div class="col"><h1>${t(pages[open][0])}</h1>${page()}</div></div>` : `<div class="scroll plain settings">${open ? head(pages[open][0]) + page() : head('settings') + list()}</div>`);
   st.showFiles(app);
-  $('.scroll.settings').scrollTop = at;
-  st.usage().then(s => { const p = $('.use2'); if (p) p.textContent = t('usage', { n: st.alive().length, s: new Intl.NumberFormat(lang.now, { maximumFractionDigits: 1 }).format(s / 1e6) }); });
-  const keep = () => st.savePrefs();
-  $('.scroll.settings').oninput = e => { const { k } = e.target.dataset; if (k === 'name' || k === 'space') { prefs[k] = e.target.value.trim(); keep(); } };
-  $('.scroll.settings').onchange = e => {
-    const { k } = e.target.dataset, v = e.target.value;
-    if (k === 'weekStart') { prefs.week = +v; keep(); }
-    if (['theme', 'textSize'].includes(k)) { prefs[k] = v; keep(); paint(); }
-    if (k === 'startPage') { prefs.start = v; keep(); }
-    if (k === 'dateStyle') { prefs.dates = v; keep(); }
-    if (k === 'language') { setLang(prefs.lang = v); keep(); render(); }
-    if (k === 'space') render(); // the name also shows beside the page list
+  document.querySelectorAll('.settings, .settings .col').forEach((x, i) => { x.scrollTop = at[i] || 0; });
+  if (open === 'files') st.usage().then(s => { const p = $('.use2'); if (p) p.textContent = t('usage', { n: st.alive().length, s: new Intl.NumberFormat(lang.now, { maximumFractionDigits: 1 }).format(s / 1e6) }); });
+  const keep = () => st.savePrefs(), root = $('.settings');
+  root.oninput = e => { const { k } = e.target.dataset; if (k === 'name' || k === 'space') { prefs[k] = e.target.value.trim(); keep(); } };
+  root.onchange = e => {
+    const { k } = e.target.dataset;
+    if (k === 'dateStyle') { prefs.dates = e.target.value; keep(); }
+    // The name also shows beside the page. Wait, so a tap that ends the typing still reaches its button.
+    if (k === 'space' || k === 'name') setTimeout(() => { if (wide && root.isConnected && !$('#layer').classList.contains('on')) render(); }, 200);
   };
   const info = (title, lines) => layer(`<h1>${t(title)}</h1><ul class="info">${lines.map(k => `<li>${t(k)}</li>`).join('')}</ul>`);
-  $('.scroll.settings').onclick = e => {
-    const a = e.target.closest('[data-s]')?.dataset.s;
+  root.onclick = e => {
+    const b = e.target.closest('[data-s]'), a = b?.dataset.s, v = b?.dataset.id;
     accountClick(a);
+    if (a === 'open') {
+      if (!wide) return go('#/settings/' + v);
+      history.replaceState(history.state, '', '#/settings/' + v); // beside the list, Back leaves Settings
+      render();
+      cascade($('.part').children, { y: 8, step: 30, ms: 220 });
+    }
+    if (a === 'pick') {
+      const { k } = b.dataset;
+      if (k === 'theme' || k === 'textSize') prefs[k] = v;
+      if (k === 'startPage') prefs.start = v;
+      if (k === 'weekStart') prefs.week = +v;
+      if (k === 'language') setLang(prefs.lang = v);
+      press(b); paint(); keep();
+      if (k === 'language' || wide) render();
+    }
+    if (a === 'accent') { prefs.accent = v; press(b); paint(); keep(); if (wide) render(); }
     if (a === 'photo') ownCover(c => { prefs.photo = c.slice(5); keep(); render(); });
     if (a === 'nophoto') { prefs.photo = ''; keep(); render(); }
     if (a === 'spaceIcon') pickIcon({ icon: prefs.spaceIcon }, x => { prefs.spaceIcon = x.icon; keep(); render(); });
     if (a === 'trash') go('#/trash');
     if (a === 'howto') info('howto', ['how.1', 'how.2', 'how.3', 'how.4', 'how.5']);
-    if (a === 'news') info('news', ['news.1', 'news.2', 'news.3', 'news.4']);
+    if (a === 'news') info('news', ['news.1', 'news.2', 'news.3', 'news.4', 'news.5']);
     if (a === 'backup') saveBackup();
     if (a === 'import') importPick(render);
     if (a === 'exportAll') exportAll().catch(e => { console.error(e); toast(t('failed')); });
@@ -462,8 +575,6 @@ ${part('danger', button('erase', 'trash', 'erase'))}<p class="lead">${t('licence
     if (a === 'erase') confirmSheet(t('erase.q'), t('erase.w'), t('erase.y'), async () => { await sync.signOut(); await st.eraseAll(); go('#/', true); toast(t('erased')); });
   };
 }
-const langHtml = a => [['en', 'English'], ['id', 'Indonesia']].map(([k, v]) => `<button ${a} data-id="${k}" lang="${k}" aria-pressed="${lang.now === k}">${v}</button>`).join('');
-const ICONS_FOR = { shopping: '🛒', trip: '✈️', recipe: '🍳', study: '📚', idea: '💡', journal: '📓' };
 window.backupDone = ok => toast(t(ok ? 'backupSaved' : 'failed')); // called by the Android app
 window.fileSaved = ok => toast(t(ok ? 'fileSaved' : 'failed'));
 async function saveBackup() {
@@ -483,55 +594,22 @@ async function saveBackup() {
   } catch (e) { console.error(e); toast(t('failed')); }
 }
 
-// ---- Introduction. The plan is in docs/onboarding.md.
-function intro() {
-  const o = prefs.ob ||= { step: 0, picks: [], text: '', cover: '', sticker: '' };
-  const keep = () => st.savePrefs();
-  const to = n => {
-    const d = depth(), fwd = n > o.step;
-    if (!fwd && d) return history.back();
-    o.step = n;
-    history[fwd ? 'pushState' : 'replaceState']({ n: fwd ? d + 1 : 0, i: n }, '');
-    keep(); intro();
+// ---- After the introduction: Home builds itself from the answers, one part at a time
+function welcome() {
+  const d = depth();
+  const show = () => {
+    render();
+    const box = $('.home');
+    if (!box) return; // the person is already on another screen
+    $('.hi')?.insertAdjacentHTML('beforebegin', `<div class="born">${mascot('happy', 72)}</div>`);
+    $('.hi')?.insertAdjacentHTML('afterend', `<p class="rdy">${t('ready')}</p>`);
+    const m = $('.born .masc');
+    if (m) { if (!quiet()) setTimeout(() => hop(m), 250); wake(m, quiet()); }
+    cascade([...box.querySelectorAll('.hi,.rdy,[data-key]')].filter(x => x.offsetWidth), { y: 18, step: 70, wait: 300 });
   };
-  const top = n => `<header class="ot"><button data-i="back" aria-label="${t('back')}">${ic('caret-left', 22)}</button><div class="pr" role="img" aria-label="${t('step', { n })}">${[1, 2, 3].map(k => `<i class="${k <= n ? 'f' : ''}"></i>`).join('')}</div><button data-i="skip">${t('skip')}</button></header>`;
-  const add = () => o.picks.length ? count('g.add', o.picks.length) : t('next');
-  const pages = [
-    () => `<div class="ow"><section><header class="lgx"><img class="logo" src="logo/logo-ink.svg" alt="Notti"><div class="lang">${langHtml('data-i="lang"')}</div></header><div class="ot1"><h1>${esc(t('w.title')).replace('\n', '<br>')}</h1><p>${t('w.sub')}</p></div></section><div class="yb"><img src="logo/symbol-ink.svg" alt=""><button class="cta wide" data-i="next">${t('start')}</button></div></div>`,
-    () => `${top(1)}<div class="scroll"><div class="oh"><h1>${t('g.title')}</h1><p>${t('g.sub')}</p></div><div class="gs">${topics.map(x => `<button class="gl" data-i="pick" data-id="${x}" aria-pressed="${o.picks.includes(x)}"><span class="pic">${art('art:' + (x === 'journal' ? 'rain' : x))}</span><b>${t(x)}</b><i class="tk">${ic('check', 15)}</i></button>`).join('')}</div></div><div class="ft"><button class="cta wide" data-i="next">${add()}</button></div>`,
-    () => `${top(2)}<div class="scroll"><div class="oh"><h1>${t('q.title')}</h1></div><textarea class="wr" maxlength="500" placeholder="${t('q.ph')}" aria-label="${t('q.title')}">${esc(o.text)}</textarea><div class="chips try"><span>${t('q.try')}</span>${['q.a', 'q.b'].map(k => `<button data-i="try">${t(k)}</button>`).join('')}</div></div><div class="ft r"><button class="cta" data-i="next" ${o.text.trim() ? '' : 'disabled'}>${t('q.save')}</button></div>`,
-    () => `${top(3)}<div class="scroll"><div class="oh"><h1>${t('m.title')}</h1><p>${t('m.sub')}</p></div><div class="pv">${preview()}</div>${covers(o.cover).replaceAll('data-l', 'data-i')}${stickers(o.sticker).replaceAll('data-l', 'data-i')}</div><div class="ft"><button class="cta wide" data-i="next">${t('done')}</button></div>`,
-  ];
-  const preview = () => card(st.newNote({ title: o.text, cover: o.cover, sticker: o.sticker }));
-  const look = () => { $('.pv').innerHTML = preview(); st.showFiles($('.pv')); keep(); };
-  app.innerHTML = `<div class="intro s${o.step}">${pages[o.step]()}</div>`;
-  st.showFiles(app);
-  const wr = $('.wr');
-  if (wr) { wr.oninput = () => { o.text = wr.value; $('[data-i=next]').disabled = !o.text.trim(); keep(); }; wr.focus(); }
-  async function finish() {
-    const now = Date.now();
-    for (const [i, x] of o.picks.entries()) await st.saveNote(st.newNote({ ...template(x), icon: ICONS_FOR[x], starter: true, created: now - 1000 - i, updated: now - 1000 - i }));
-    if (o.text.trim()) {
-      const [title, ...rest] = o.text.trim().split('\n');
-      await st.saveNote(st.newNote({ title, blocks: (rest.length ? rest : ['']).map(l => ({ t: 'text', h: esc(l) })), cover: o.cover, sticker: o.sticker }));
-    }
-    prefs.intro = prefs.tip = true;
-    prefs.ob = null;
-    await st.savePrefs();
-    if (depth()) history.go(-depth()); else render();
-  }
-  $('.intro').onclick = e => {
-    const b = e.target.closest('[data-i]'), a = b?.dataset.i;
-    if (a === 'lang') { setLang(prefs.lang = b.dataset.id); intro(); keep(); }
-    if (a === 'back') to(o.step - 1);
-    if (a === 'next') o.step === 3 ? (b.disabled = true, finish()) : to(o.step + 1);
-    if (a === 'skip') { b.disabled = true; finish(); }
-    if (a === 'pick') { const x = b.dataset.id; o.picks = o.picks.includes(x) ? o.picks.filter(y => y !== x) : [...o.picks, x]; b.setAttribute('aria-pressed', o.picks.includes(x)); $('.ft .cta').textContent = add(); keep(); }
-    if (a === 'try') { wr.value = o.text = b.textContent; $('[data-i=next]').disabled = false; keep(); }
-    if (a === 'cover') { o.cover = b.dataset.id; press(b); look(); }
-    if (a === 'stick') { o.sticker = b.dataset.id; press(b); look(); }
-    if (a === 'own') ownCover(c => { o.cover = c; press(b); look(); });
-  };
+  if (!d) return show();
+  welcome.then = show;
+  history.go(-d);
 }
 
 // ---- Sync
@@ -549,6 +627,31 @@ sync.hooks.after = ids => {
 };
 sync.hooks.changed = () => { const box = $('.acct'); if (box) box.innerHTML = accountHtml(); };
 
+// ---- Splash: Notti wakes up, looks at you and hops off. A touch skips it.
+async function splash(fresh) {
+  const box = $('#splash');
+  if (!box) return;
+  if (!fresh || quiet()) return box.remove();
+  $('.masc', box).outerHTML = mascot('normal', 132);
+  const m = $('.masc', box), eyes = $('.eyes', m), look = $('.look', m), out = 'cubic-bezier(.23,1,.32,1)';
+  const nap = ms => new Promise(ok => { const id = setTimeout(ok, ms); box.addEventListener('pointerdown', () => { clearTimeout(id); ok(); }, { once: true }); });
+  eyes.animate([{ transform: 'scaleY(.08)' }, { transform: 'scaleY(.08)', offset: .35 }, { transform: 'scaleY(1)', offset: .5 }, { transform: 'scaleY(1)', offset: .72 }, { transform: 'scaleY(.08)', offset: .8 }, { transform: 'scaleY(1)' }], { duration: 850, easing: 'ease-in-out' });
+  look.animate([{ transform: 'none' }, { transform: 'none', offset: .35 }, { transform: 'translateX(-16px)', offset: .55 }, { transform: 'translateX(14px)', offset: .8 }, { transform: 'none' }], { duration: 1300, easing: 'ease-in-out' });
+  await nap(850);
+  hop(m);
+  await nap(480);
+  splash.end = () => {
+    // On the first day the same animal walks to its place on Welcome. After that it shrinks away.
+    const to = $('.yb .masc'), a = m.getBoundingClientRect(), b = to?.getBoundingClientRect();
+    box.style.background = 'none';
+    box.style.pointerEvents = 'none';
+    if (to) to.style.opacity = 0;
+    m.animate(to ? [{ transform: 'none' }, { transform: `translate(${b.left + b.width / 2 - a.left - a.width / 2}px,${b.top + b.height / 2 - a.top - a.height / 2}px)` }] : [{ transform: 'none', opacity: 1 }, { transform: 'scale(.7)', opacity: 0 }], { duration: to ? 420 : 200, easing: out, fill: 'forwards' });
+    cascade(to ? document.querySelectorAll('.lgx,.ot1 h1,.ot1 p,.yb .cta') : [$('main')], { y: to ? 14 : 0 });
+    setTimeout(() => { if (to) to.style.opacity = ''; box.remove(); }, to ? 420 : 200);
+  };
+}
+
 // ---- Start
 st.events.failed = () => toast(t('noSave'));
 try {
@@ -558,11 +661,16 @@ try {
   await sync.load();
   paint();
   const fresh = !location.hash; // a new start, not a reload of one screen
+  await splash(fresh);
   history.replaceState({ n: 0, i: prefs.ob?.step }, '', location.hash || '#/');
   render();
   if (fresh && prefs.intro && prefs.start === 'last' && st.live(prefs.last)) go('#/n/' + prefs.last);
   if (fresh && prefs.intro && prefs.start === 'today') today();
+  splash.end?.();
 } catch (e) {
   console.error(e);
+  $('#splash')?.remove();
   app.innerHTML = `<p class="none">${t('failed')}</p>`;
 }
+// The first date text of a session loads the date data of the phone (slow), so it is done while nothing happens.
+(window.requestIdleCallback || setTimeout)(() => { st.dateText(Date.now(), lang.now, true); }, { timeout: 3000 });

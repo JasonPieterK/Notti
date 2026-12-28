@@ -3,6 +3,7 @@
 import { t, lang } from './i18n.js';
 import { esc, clean, TYPES, FOLDS, HEADS, COLOURS, MAX_INDENT, webAddress, numbers, titleOf, notes, live, alive, saveFile, getFile, showFiles, newNote, saveNote, dateText, inside, move } from './store.js';
 import { $, ic, layer, shut, toast, pickFile, download, openLink, localDay } from './ui.js';
+import { shiftBlocks, strike } from './motion.js';
 import { drawing, openDrawing } from './draw.js';
 import { chooseKind, makeDatabase } from './dbview.js';
 
@@ -203,12 +204,12 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     last = host ? el : c;
   }
   function tick(el) {
-    if (el.dataset.done) delete el.dataset.done; else el.dataset.done = '1';
+    if (el.dataset.done) delete el.dataset.done; else { el.dataset.done = '1'; strike(el); }
     mark(el); flush();
   }
   function fold(el) {
     if (el.dataset.c) delete el.dataset.c; else el.dataset.c = '1';
-    mark(el); tidy(); flush();
+    mark(el); shiftBlocks(root, tidy); flush();
   }
   function indent(el, by) {
     const prev = el.previousElementSibling, to = Math.max(0, Math.min(lvl(el) + by, prev ? lvl(prev) + 1 : 0, MAX_INDENT)), d = to - lvl(el);

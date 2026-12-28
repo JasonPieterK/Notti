@@ -19,7 +19,7 @@ Status: approved. Steps 1 to 4 are in the first Android test app.
 | Sign-in | Google, GitHub, email code |
 | Languages | English, Indonesian |
 | Settings | One page with grouped sections |
-| Look | Same layout as Notion, so Notion users know it. Name, logo and art are Notti's own. Paper background (`#F6F2E7`) with yellow in light mode; neutral dark mode |
+| Look | Same layout as Notion, so Notion users know it. Name, logo and art are Notti's own. Black and white pages, one accent colour that the user picks, and a soft colour for each template group |
 | Not wanted | AI chat, meeting notes, automations |
 
 ## Build order
@@ -31,6 +31,7 @@ New goal: an open-source app with Notion's features and layout. The first app (e
 3. Databases: properties, views, filter, sort, group, database templates, calendar week start, relation, rollup, formula, timeline (done, 0.4.0; no chart, form or person yet)
 4. Organising: template gallery, page history, import, export (done, 0.5.0; no Word or Evernote import yet)
 4b. Black and white look, Notion-style settings and page menu, more sub-page tools (done, 0.6.0)
+4c. Movement, live mascot, accent colours, 24 templates in six groups, new introduction, settings in topics, graph of linked pages (done, 0.8.0)
 5. Online: sign-in, sync, encryption, share, publish, comments, members, inbox, notifications, editing together
    - 5a sign-in, sync, encryption (built, 0.7.0; needs your server set up, see sync.md)
    - 5b share and publish · 5c people · 5d editing together
