@@ -2,8 +2,8 @@
 // With "remove animations" on the phone, nothing here runs. Nothing here runs while the person types.
 const less = matchMedia('(prefers-reduced-motion: reduce)'), big = matchMedia('(min-width:900px)'); // asked once: asking again is slow
 export const quiet = () => less.matches;
-const OUT = 'cubic-bezier(.23,1,.32,1)', SLIDE = 'cubic-bezier(.32,.72,0,1)';
-const IN = 380, BACK = 340; // a long soft end looks smoother than a short move
+const OUT = 'cubic-bezier(.23,1,.32,1)', SLIDE = 'cubic-bezier(.35,.1,.15,1)';
+const IN = 440, BACK = 400; // the slide starts gently, so it does not hit in from the side
 /** Work that can wait until the slide is over. */
 export const AFTER = IN + 60;
 /** A part of the screen that changes in place. */

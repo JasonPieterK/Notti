@@ -1,4 +1,4 @@
-// The introduction: seven short screens. Each answer changes the app. The plan is in docs/onboarding.md.
+// The introduction: five short screens. Each answer changes the app. The plan is in docs/onboarding.md.
 import { t, lang, setLang } from './i18n.js';
 import * as st from './store.js';
 import { $, ic } from './ui.js';
@@ -8,7 +8,7 @@ import { USES, templateOf } from './templates.js';
 
 const { esc, prefs } = st;
 const inLang = pair => pair[lang.now === 'id' ? 1 : 0];
-const LAST = 6;
+const LAST = 4;
 const useOf = id => USES.find(u => u.id === id);
 let shown = -1; // the step on the screen before this one
 export const langHtml = a => [['en', 'English'], ['id', 'Indonesia']].map(([k, v]) => `<button ${a} data-id="${k}" lang="${k}" aria-pressed="${lang.now === k}">${v}</button>`).join('');
@@ -43,21 +43,14 @@ export function intro({ app, paint, depth, make, done }) {
   const foot = label => `<div class="ft"><button class="cta wide" data-i="next">${label}</button></div>`;
   const choice = (a, id, on, label, extra = '') => `<button data-i="${a}" data-id="${esc(id)}" aria-pressed="${on}" ${extra}>${on ? ic('check', 15) : ''}${esc(label)}</button>`;
   const words = u => `${u.say.map((s, i) => choice('say', i, (o.say[u.id] || []).includes(i), inLang(s), `data-u="${u.id}"`)).join('')}${(o.own[u.id] || []).map((w, i) => choice('unown', i, true, w, `data-u="${u.id}"`)).join('')}`;
-  const sample = () => {
-    const rows = planOf(o).flatMap(g => g.pages.map(p => [templateOf(p.tpl)?.icon || g.use.icon, p.title])).slice(0, 3);
-    if (!rows.length) rows.push(['🛒', inLang(templateOf('shopping').title)], ['🌙', inLang(templateOf('journal').title)]);
-    return `<div class="pv" aria-hidden="true"><b>${esc(greeting(o.name))}</b>${rows.map(([i, x], n) => `<span><i class="ck ${n ? '' : 'on'}">${n ? '' : ic('check', 14)}</i><i class="emo">${i}</i>${esc(x)}</span>`).join('')}<em>${t('new')}</em></div>`;
-  };
   const pages = [
     () => `<div class="ow"><section><header class="lgx"><img class="logo" src="logo/logo-ink.svg" alt="Notti"><div class="lang">${langHtml('data-i="lang"')}</div></header><div class="ot1"><h1>${esc(t('w.title')).replace('\n', '<br>')}</h1><p>${t('w.sub')}</p></div></section><div class="yb">${mascot('normal', 132)}<button class="cta wide" data-i="next">${t('start')}</button></div></div>`,
     () => `<div class="scroll">${head(t('n.title'), t('n.sub'))}<input class="field nm" maxlength="40" value="${esc(o.name)}" placeholder="${t('n.ph')}" aria-label="${t('n.ph')}" autocomplete="given-name" enterkeyhint="next"></div>${foot(t('next'))}`,
     () => `<div class="scroll">${head(o.name ? t('g.titleN', { t: o.name }) : t('g.title'), t('g.sub'))}<div class="gs">${USES.map(u => `<button class="gl" data-i="use" data-id="${u.id}" aria-pressed="${o.uses.includes(u.id)}"><span class="pic"><img class="art" src="art/${u.art}.webp" alt="" draggable="false"></span><b>${t('u.' + u.id)}</b><i class="tk">${ic('check', 15)}</i></button>`).join('')}</div></div>${foot(t('next'))}`,
     () => `<div class="scroll">${head(t('f.title'), t('f.sub'))}${asked().map(u => `<section class="qs" data-u="${u.id}"><h2><i class="emo">${u.icon}</i>${esc(inLang(u.ask))}</h2><div class="chips">${words(u)}</div><form class="own"><input class="field" maxlength="40" placeholder="${esc(inLang(u.ph))}" aria-label="${esc(inLang(u.ph))}" enterkeyhint="done"><button aria-label="${t('addOwn')}: ${esc(inLang(u.ph))}">${ic('plus', 20)}</button></form></section>`).join('')}</div>${foot(t('next'))}`,
-    () => `<div class="scroll">${head(t('c.title'), t('c.sub'))}${sample()}${swatches('data-i="accent"')}<div class="chips thm">${['system', 'light', 'dark'].map(x => choice('theme', x, prefs.theme === x, t(x))).join('')}</div></div>${foot(t('next'))}`,
-    () => `<div class="scroll">${head(t('s.title'), t('s.sub'))}<div class="opn">${[['home', 'house'], ['today', 'calendar-blank'], ['last', 'clock-counter-clockwise']].map(([k, i]) => `<button class="row big" data-i="open" data-id="${k}" aria-pressed="${prefs.start === k}">${ic(i, 24)}<span><b>${t('start.' + k)}</b><small>${t('open.' + k)}</small></span><i class="tk">${ic('check', 15)}</i></button>`).join('')}</div></div>${foot(t('next'))}`,
     () => `<div class="scroll">${head(t('q.title'), t('q.sub'))}<textarea class="wr" maxlength="500" placeholder="${t('q.ph')}" aria-label="${t('q.title')}">${esc(o.text)}</textarea><div class="chips try"><span>${t('q.try')}</span>${['q.a', 'q.b'].map(k => `<button data-i="try">${t(k)}</button>`).join('')}</div></div>${foot(t(o.text.trim() ? 'q.save' : 'q.open'))}`,
   ];
-  const n = o.step, bar = `<header class="ot"><button data-i="back" aria-label="${t('back')}">${ic('caret-left', 22)}</button><div class="pr" role="img" aria-label="${t('step', { n, m: LAST })}"><i style="transform:scaleX(${n / LAST})"></i></div><button data-i="skip">${t('skip')}</button></header>`;
+  const n = o.step = Math.min(o.step, LAST), bar = `<header class="ot"><button data-i="back" aria-label="${t('back')}">${ic('caret-left', 22)}</button><div class="pr" role="img" aria-label="${t('step', { n, m: LAST })}"><i style="transform:scaleX(${n / LAST})"></i></div><button data-i="skip">${t('skip')}</button></header>`;
   app.innerHTML = `<div class="intro s${n}">${n ? bar : ''}${pages[n]()}</div>`;
   const box = $('.intro'), parts = box.querySelectorAll('.scroll > *');
   if (shown !== n) {
@@ -117,9 +110,6 @@ export function intro({ app, paint, depth, make, done }) {
     if (a === 'use') { o.uses = flip(o.uses, id); b.setAttribute('aria-pressed', o.uses.includes(id)); keep(); }
     if (a === 'say') { o.say[u] = flip(o.say[u] || [], +id); redraw(u); }
     if (a === 'unown') { o.own[u].splice(+id, 1); redraw(u); }
-    if (a === 'accent') { prefs.accent = id; only(b); paint(); keep(); }
-    if (a === 'theme') { prefs.theme = id; paint(); keep(); again(); }
-    if (a === 'open') { prefs.start = id; only(b); keep(); }
     if (a === 'try') { wr.value = o.text = b.textContent; wr.oninput(); }
   };
 }

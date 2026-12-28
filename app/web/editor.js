@@ -558,6 +558,10 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
   }
   bar.onmousedown = e => e.preventDefault(); // keeps the keyboard open
   const formats = [['bold', 'text-b'], ['italic', 'text-italic'], ['underline', 'text-underline'], ['strike', 'text-strikethrough'], ['mark', 'highlighter-circle']];
+  bar.insertAdjacentHTML('afterbegin', formats.map(([k, i]) => tool('f-' + k, i, k)).join(''));
+  const edge = () => bar.classList.toggle('more', bar.scrollWidth - bar.clientWidth - bar.scrollLeft > 4);
+  bar.addEventListener('scroll', edge, { passive: true });
+  new ResizeObserver(edge).observe(bar);
   function format(k) {
     if (k !== 'mark') return document.execCommand({ bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strikeThrough' }[k]);
     const s = getSelection();
@@ -568,7 +572,8 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     soon();
   }
   function sheetAdd() {
-    layer(`<h1>${t('add')}</h1>${GROUPS.map(([g, list]) => `<h2>${t(g)}</h2><div class="grid2">${list.map(([k, i]) => wide(k, i, k)).join('')}</div>`).join('')}`, { act: Object.fromEntries(items.map(([k]) => [k, () => shut(add[k])])) });
+    const common = ['text', 'h', 'todo', 'ul', 'photo', 'audio', 'table', 'page'], grid = list => `<div class="grid2">${list.map(([k, i]) => wide(k, i, k)).join('')}</div>`;
+    layer(`<h1>${t('add')}</h1>${grid(common.map(k => items.find(x => x[0] === k)).filter(Boolean))}${wide('all', 'dots-three', 'allBlocks').replace('class="row"', 'class="row more_"')}<div class="allb" hidden>${GROUPS.map(([g, list]) => { const rest = list.filter(([k]) => !common.includes(k)); return rest.length ? `<h2>${t(g)}</h2>${grid(rest)}` : ''; }).join('')}</div>`, { act: { ...Object.fromEntries(items.map(([k]) => [k, () => shut(add[k])])), all: b => { b.nextElementSibling.hidden = false; b.remove(); } } });
   }
   function sheetStyle() {
     const s = getSelection(), r = s.rangeCount && root.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null, now = target()?.dataset.t;
@@ -580,6 +585,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
   bar.onclick = e => {
     const a = e.target.closest('button')?.dataset.e;
     if (a === 'add') sheetAdd();
+    if (a?.startsWith('f-')) { format(a.slice(2)); soon(); }
     if (a === 'page') add.page();
     if (a === 'style') sheetStyle();
     if (a === 'todo') { const el = target(); if (isText(el)) turn(el, el.dataset.t === 'todo' ? 'text' : 'todo'); else add.todo(); }
@@ -723,6 +729,8 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     const b = block(), td = cell();
     if (td && root.contains(td)) lastCell = td;
     if (b && b !== last) { last = b; buttons(); }
+    const s = getSelection(), sel = !locked && !s.isCollapsed && root.contains(s.anchorNode) && isText(b);
+    if (bar.classList.contains('sel') !== !!sel) { bar.classList.toggle('sel', !!sel); bar.scrollLeft = 0; edge(); }
     if (pop && getSelection().anchorNode !== pop.n) { pop = null; menu.hidden = true; }
   };
   document.addEventListener('selectionchange', moved);
