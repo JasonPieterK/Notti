@@ -137,28 +137,32 @@ const pageIcon = n => n.icon ? `<i class="emo">${esc(n.icon)}</i>` : ic(n.db ? '
 const listed = () => st.alive().filter(n => !st.isBlank(n) || n.starter || st.parentOf(n));
 const spaceMark = () => (prefs.spaceIcon ? `<i class="emo">${esc(prefs.spaceIcon)}</i>` : '<img src="logo/symbol-ink.svg" alt="">');
 const tabs = () => `<header class="top"><button class="space" data-a="space" aria-label="${t('workspace')}">${spaceMark()}${prefs.space ? `<b>${esc(prefs.space)}</b>` : ''}</button>${[['home', 'house', ''], ['inbox', 'tray', 'inbox']].map(([a, i, p]) => { const on = (route()[0] || '') === p; return btn(a, on ? i + '-fill' : i, t(a), 'tab', 23, on ? 'aria-current="page"' : ''); }).join('')}</header>`;
-function treeRow(n, seen) {
-  const open = prefs.open.includes(n.id) && !seen.has(n.id), name = titleOf(n), here = route()[0] === 'n' && route()[1] === n.id;
-  const kids = open && !n.db ? st.childrenOf(n.id) : []; // rows show in their database, not in the tree
-  return `<li><div class="tr" data-key="${n.id}" ${here ? 'aria-current="page"' : ''}>${btn('toggle', open ? 'caret-down' : 'caret-right', t('expand', { t: name }), 'tg', 17, `data-id="${n.id}" aria-expanded="${open}"`)}<a href="#/n/${n.id}">${pageIcon(n)}<span>${esc(name)}</span></a>${btn('pageMenu', 'dots-three', t('pageOptions', { t: name }), '', 21, `data-id="${n.id}"`)}${btn('sub', 'plus', t('addInside', { t: name }), '', 19, `data-id="${n.id}"`)}</div>${open ? kids.length ? `<ul>${kids.map(x => treeRow(x, new Set([...seen, n.id]))).join('')}</ul>` : `<p class="nokid">${t('noInside')}</p>` : ''}</li>`;
+function treeRow(n, seen, parents) {
+  const has = !n.db && parents.has(n.id), open = has && prefs.open.includes(n.id) && !seen.has(n.id), name = titleOf(n), here = route()[0] === 'n' && route()[1] === n.id;
+  const kids = open ? st.childrenOf(n.id) : []; // rows show in their database, not in the tree
+  return `<li><div class="tr" data-key="${n.id}" ${here ? 'aria-current="page"' : ''}>${has ? btn('toggle', open ? 'caret-down' : 'caret-right', t('expand', { t: name }), 'tg', 17, `data-id="${n.id}" aria-expanded="${open}"`) : '<i class="tg"></i>'}<a href="#/n/${n.id}">${pageIcon(n)}<span>${esc(name)}</span></a>${btn('pageMenu', 'dots-three', t('pageOptions', { t: name }), '', 21, `data-id="${n.id}"`)}${btn('sub', 'plus', t('addInside', { t: name }), '', 19, `data-id="${n.id}"`)}</div>${kids.length ? `<ul>${kids.map(x => treeRow(x, new Set([...seen, n.id]), parents)).join('')}</ul>` : ''}</li>`;
 }
 function section(key, inner, extra = '') {
   const shut_ = prefs.closed.includes(key);
   return `<section class="sec s-${key}"><header data-key="head"><button class="st" data-a="fold" data-id="${key}" aria-expanded="${!shut_}">${t(key)}${ic(shut_ ? 'caret-right' : 'caret-down', 14)}</button>${extra}</header>${shut_ ? '' : inner}</section>`;
 }
 function sections() {
-  const all = listed(), tree = list => `<ul class="tree">${list.map(n => treeRow(n, new Set())).join('')}</ul>`;
+  const all = listed(), parents = new Set(all.map(n => st.parentOf(n)?.id)), tree = list => `<ul class="tree">${list.map(n => treeRow(n, new Set(), parents)).join('')}</ul>`;
   const favs = all.filter(n => n.pin).sort((a, b) => a.created - b.created), roots = all.filter(n => !st.parentOf(n)).sort((a, b) => a.created - b.created);
   return (favs.length ? section('favorites', tree(favs)) : '')
     + section('private', (roots.length ? tree(roots) : '') + `<button class="row add" data-key="add" data-a="new">${ic('plus', 19)}<span>${t('new')}</span></button>`, btn('new', 'plus', t('new'), 'plus', 20));
 }
 const TONES = Object.values(GROUPS);
 const tone = id => TONES[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length]; // a page keeps its colour
-const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}" data-key="${n.id}"><span class="cv" data-tone="${tone(n.id)}">${n.cover ? art(n.cover) : ''}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
+// The first words that the card does not already show as its name.
+const peek = n => { const lines = st.plain(n).split('\n').filter(x => x.trim()); return (n.title.trim() ? lines[0] : lines[1])?.slice(0, 60) || ''; };
+const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}" data-key="${n.id}"><span class="cv" data-tone="${tone(n.id)}">${n.cover ? art(n.cover) : `<small>${esc(peek(n))}</small>`}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
 const dock = () => `<div class="dock"><button class="find" data-a="search">${ic('magnifying-glass', 22)}<span>${t('search')}</span></button>${btn('new', 'note-pencil', t('new'), 'make', 25)}</div>`;
 
+let tipTime = 0; // the tip leaves by itself, so it does not stay over a page
 function homeScreen() {
   const recents = listed().sort((a, b) => b.updated - a.updated).slice(0, 10);
+  if (prefs.tip && recents.length) tipTime ||= setTimeout(() => { tipTime = 0; prefs.tip = false; st.savePrefs(); $('.hint')?.remove(); }, 6000);
   const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1>`, empty = `<div class="calm first"><h1>${t('e.title')}</h1><p>${t('e.sub')}</p><button class="lnk" data-a="gallery">${t('templates')}</button></div><div class="peek_">${mascot('look', 150, 'peek')}</div>`;
   const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
 ${prefs.tip && recents.length ? `<div class="hint"><span>${t('hint')}</span>${btn('tip', 'x', t('closeTip'), '', 14)}</div>` : ''}`);
@@ -458,9 +462,10 @@ function searchScreen(tag) {
     } else {
       let hits = st.search(q).map(h => [notes.get(h.id), h]).filter(([n]) => n && (!find.titles || titled(n)));
       if (find.newest) hits.sort((a, b) => b[0].updated - a[0].updated);
-      html += hits.length ? list('', [cut(lists, hits, ([n, h]) => line(n, `${mark(h) || esc(where(n))}`), 61, { tag: 'li', first: 14 })]) : `<div class="calm">${mascot('curious', 96)}<p>${esc(t('s.none', { q }))}</p></div>`;
+      html += hits.length ? list('', [cut(lists, hits, ([n, h]) => line(n, `${mark(h) || esc(where(n))}`), 61, { tag: 'li', first: 14 })]) : `<div class="calm">${mascot('curious', 96)}<p>${esc(t('s.none', { q }))}</p><button class="cta mk">${esc(t('makePage', { q: q.trim() }))}</button></div>`;
     }
     out.innerHTML = html;
+    out.querySelector('.mk')?.addEventListener('click', () => create({ title: q.trim() }));
     stop();
     stop = follow(out, lists);
   }

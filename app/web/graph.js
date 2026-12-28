@@ -433,7 +433,8 @@ export function openGraph(box, { id, all, head, show, go, again }) {
 
   // ---- The options change the picture at once. Those that change the pages or the space draw the graph again.
   function restyle() {
-    dotSize = sized_('dot'); nameSize = sized_('name');
+    const small = dots.length <= 40 ? 1.2 : 1; // few pages: larger dots and names fill the screen better
+    dotSize = sized_('dot') * small; nameSize = sized_('name') * small;
     c.font = font(450);
     for (const d of dots) d.wide = 0;
     $('.gkey', box).innerHTML = (opt('links') ? `<span><i></i>${t('graph.link')}</span>` : '') + (opt('inside') ? `<span><i class="in"></i>${t('graph.in')}</span>` : '');

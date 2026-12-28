@@ -24,6 +24,7 @@ const T = {
   now: ['Just now', 'Baru saja'], starter: ['Starter note', 'Catatan awal'],
   search: ['Search', 'Cari'], new: ['New page', 'Halaman baru'], inbox: ['Inbox', 'Kotak masuk'], workspace: ['Workspace menu', 'Menu ruang kerja'],
   today: ['Today', 'Hari ini'], yesterday: ['Yesterday', 'Kemarin'], week: ['Past 7 days', '7 hari terakhir'], older: ['Older', 'Lebih lama'],
+  allBlocks: ['All blocks', 'Semua blok'], makePage: ['Create page “{q}”', 'Buat halaman “{q}”'],
   recents: ['Recents', 'Terbaru'], favorites: ['Favorites', 'Favorit'], private: ['Private', 'Pribadi'], noInside: ['No pages inside', 'Tidak ada halaman di dalamnya'],
   expand: ['Show pages inside {t}', 'Tampilkan halaman di dalam {t}'], pageOptions: ['Options for {t}', 'Pilihan untuk {t}'], addInside: ['Add a page inside {t}', 'Tambah halaman di dalam {t}'],
   'in.u': ['You are all caught up', 'Semua sudah terbaca'], 'in.s': ['Nothing new here.', 'Belum ada yang baru.'],

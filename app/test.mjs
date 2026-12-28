@@ -38,10 +38,9 @@ await tap('Get started');
     assert.equal(await p.locator('.qs').count(), 2, 'at most two questions');
     await tap('Biology'); await tap('Maths'); await tap('Maths'); await p.locator('.own .field').first().fill('Chemistry <i>'); await p.keyboard.press('Enter');
     await p.locator('.own .field').last().fill('Kyoto'); await shot('02-more');
-    await tap('Continue'); await tap('Sky blue'); await shot('02-look'); assert.equal(await p.locator('html').getAttribute('data-accent'), 'sky');
+    await tap('Continue');
     await p.goBack(); await p.getByText('Which subjects?').waitFor(); await tap('Kyoto'); await tap('Kyoto').catch(() => {}); // a word can be taken out
-    await p.locator('.own .field').last().fill('Kyoto'); await tap('Continue'); await tap('Continue');
-    await p.locator('.opn button').nth(1).click(); await shot('02-open'); assert.equal(await p.locator('.opn [aria-pressed=true]').count(), 1); await p.locator('.opn button').first().click(); await tap('Continue');
+    await p.locator('.own .field').last().fill('Kyoto'); await tap('Continue');
     await p.locator('.wr').fill('Eggs and shallots for Sunday'); await shot('03-first-note');
     await p.waitForTimeout(100); await p.reload(); // a closed app keeps the text
     assert.equal(await p.locator('.wr').inputValue(), 'Eggs and shallots for Sunday');

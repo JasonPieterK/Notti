@@ -81,7 +81,7 @@ const PARTS = {
     await p.goto('about:blank'); await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .look').waitFor({ state: 'attached' }); await measure('Splash', async () => {}, 900);
     await p.locator('#splash').waitFor({ state: 'detached' }); await measure('Welcome', () => p.mouse.move(20, 700), 900); await measure('Introduction: next', () => text('button', 'Get started')); await p.locator('.nm').fill('Mia'); await measure('Introduction: uses', () => text('button', 'Continue'));
     await measure('Introduction: choose', () => text('button', 'Study')); await measure('Introduction: subjects', () => text('button', 'Continue'));
-    await measure('Introduction: look', () => text('button', 'Continue')); await measure('Introduction: colour', () => text('button', 'Tomato')); await measure('Introduction: start', () => text('button', 'Continue')); await measure('Introduction: note', () => text('button', 'Continue'));
+    await measure('Introduction: note', () => text('button', 'Continue'));
     await p.locator('.wr').fill('Hello'); await measure('Home builds itself', () => text('button', 'Save note'), 1800);
   },
 };
