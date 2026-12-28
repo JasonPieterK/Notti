@@ -38,12 +38,19 @@ try {
     assert.equal(await p.evaluate(() => [...document.querySelectorAll('.home [data-key]')].filter(x => x.offsetWidth && getComputedStyle(x).opacity !== '1').length), 0);
   });
   await step('pages slide, both ways', async () => {
-    const m = await moving('.phone .tr a'); assert.ok(m.all >= 2 && m.ghosts === 1); await p.waitForTimeout(120); await shot('m6-forward'); await p.waitForTimeout(300); assert.equal(await ghosts(), 0);
+    const m = await moving('.phone .tr a'); assert.ok(m.all >= 2 && m.ghosts === 0, JSON.stringify(m)); // Home itself moves, no copy await p.waitForTimeout(120); await shot('m6-forward'); await p.waitForTimeout(300); assert.equal(await ghosts(), 0);
     await p.evaluate(() => history.back()); await p.locator('.ghost').waitFor({ state: 'attached' }); await p.waitForTimeout(60); await shot('m7-back'); await p.waitForTimeout(350); assert.equal(await ghosts(), 0); await p.locator('.home').waitFor();
   });
   await step('list rows glide', async () => {
     const m = await moving('.phone .tr .tg'); assert.ok(m.all >= 2 && m.ghosts >= 1, JSON.stringify(m)); await p.waitForTimeout(300); assert.equal(await ghosts(), 0);
     const o = await moving('.phone .tr .tg'); assert.ok(o.all >= 2);
+  });
+  await step('a long page: leaving or typing during the slide loses nothing', async () => {
+    await p.evaluate(async () => { const st = await import('./store.js'); await st.saveNote(st.newNote({ id: 'long', title: 'Long', blocks: Array.from({ length: 80 }, (_, i) => ({ t: 'text', h: 'Line ' + i })) })); });
+    const go = () => p.evaluate(() => { const a = document.createElement('a'); a.href = '#/n/long'; document.querySelector('#app').append(a); a.click(); a.remove(); });
+    const has = () => p.evaluate(async () => { const b = (await import('./store.js')).notes.get('long').blocks; return [b.length, b[1].h, b[79].h].join(); });
+    await go(); assert.ok(await p.locator('.body .b').count() < 80); await p.evaluate(() => history.back()); await p.waitForTimeout(800); assert.equal(await has(), '80,Line 1,Line 79');
+    await go(); await p.locator('.body .b').nth(1).click(); await p.keyboard.press('End'); await p.keyboard.type(' new'); await p.evaluate(() => history.back()); await p.waitForTimeout(800); assert.equal(await has(), '80,Line 1 new,Line 79');
   });
   await step('sheet closes with a slide and with a pull', async () => {
     await tap('Workspace menu'); await p.waitForTimeout(400);

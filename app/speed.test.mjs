@@ -6,7 +6,7 @@ import { extname } from 'node:path';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const root = new URL('./web/', import.meta.url), slow = +process.argv[2] || 8, part = +process.argv[3] || 0, MIN = 40;
+const root = new URL('./web/', import.meta.url), slow = +process.argv[2] || 8, part = +process.argv[3] || 0, MIN = slow > 4 ? 40 : 55; // a screen shows 60 at most
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const server = createServer(async (q, r) => {
   const p = new URL(q.url, 'http://x').pathname.slice(1) || 'index.html';
@@ -23,14 +23,17 @@ const rows = [];
 /** Does something, then counts pictures for `ms`. The first gap is the wait after the touch; the rest is the movement. */
 const measure = async (name, act, ms = 700) => {
   await p.waitForTimeout(350);
-  await p.evaluate(() => { const s = window.speed = { at: [], on: true }; const f = t => { s.at.push(performance.now()); if (s.on) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+  await p.evaluate(() => { const s = window.speed = { at: [], live: [], on: true }; const f = t => { s.at.push(performance.now()); s.live.push(document.getAnimations().some(a => a.playState === 'running' && a.currentTime > 0 && a.effect.getTiming().iterations !== Infinity)); if (s.on) requestAnimationFrame(f); }; requestAnimationFrame(f); });
   await p.waitForTimeout(60);
   await act(); await p.waitForTimeout(ms);
-  const at = await p.evaluate(() => { speed.on = false; return speed.at; });
+  const { at, live } = await p.evaluate(() => { speed.on = false; return speed; });
   const gaps = at.slice(1).map((x, i) => x - at[i]), worst = Math.max(...gaps), i = gaps.indexOf(worst);
   const rest = gaps.filter((_, k) => k !== i), fps = 1000 * gaps.length / (at.at(-1) - at[0]), moving = 1000 * rest.length / rest.reduce((a, b) => a + b, 0);
-  rows.push({ name, fps, moving, worst });
-  console.log(`${fps < MIN ? 'SLOW' : 'ok  '} ${name.padEnd(34)} ${fps.toFixed(0).padStart(3)} fps   moving ${moving.toFixed(0).padStart(3)}   longest ${worst.toFixed(0).padStart(4)} ms`);
+  // Smooth: the longest wait between two pictures while something moves on the screen.
+  const jump = Math.max(0, ...gaps.filter((_, k) => live[k] && live[k + 1]));
+  if (process.env.GAPS) console.log('     ' + gaps.map((g, k) => (g > 22 ? Math.round(g) + (live[k] && live[k + 1] ? '*' : '') : live[k + 1] ? '-' : '.')).join(' '));
+  rows.push({ name, fps, moving, worst, jump });
+  console.log(`${fps < MIN ? 'SLOW' : 'ok  '} ${name.padEnd(34)} ${fps.toFixed(0).padStart(3)} fps   moving ${moving.toFixed(0).padStart(3)}   longest ${worst.toFixed(0).padStart(4)} ms   in movement ${jump.toFixed(0).padStart(4)} ms`);
 };
 const cdp = await ctx.newCDPSession(p), touch = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
 const swipe = async (dx, dy, from = [200, 500], n = 30) => { await touch('touchStart', from); for (let i = 1; i <= n; i++) { await touch('touchMove', [from[0] + dx * i / n, from[1] + dy * i / n]); await p.waitForTimeout(8); } await touch('touchEnd'); };
@@ -40,7 +43,7 @@ const click = sel => p.evaluate(s => document.querySelector(s).click(), sel); //
 const text = (sel, x) => p.evaluate(([s, x]) => [...document.querySelectorAll(s)].find(e => e.innerText.trim() === x || e.getAttribute('aria-label') === x).click(), [sel, x]);
 const PARTS = {
   1: async () => {
-    await open(''); await measure('Home: scroll', () => swipe(0, -400)); await measure('Home: fold a page', () => click('.phone .tr .tg')); await measure('Home: open a page', () => text('.phone .tr a', '📄\nLong page').catch(() => click('.phone .tr a')));
+    await open(''); await measure('Home: scroll', () => swipe(0, -400)); await p.evaluate(() => { document.querySelector('#home .scroll').scrollTop = 0; }); await measure('Home: fold a page', () => click('.phone .tr .tg')); await measure('Home: open a page', () => text('.phone .tr a', '📄\nLong page').catch(() => click('.phone .tr a')));
     await measure('Page: back', () => p.evaluate(() => history.back()));
     await open('n/long'); await measure('Page: scroll', () => swipe(0, -400)); await measure('Page: menu', () => text('.nav button', 'More')); await measure('Page: menu closes', () => p.evaluate(() => history.back()));
     await p.locator('.body .b').nth(3).click(); await measure('Page: typing', () => p.keyboard.type('some words to test the speed', { delay: 40 }), 200);
@@ -98,6 +101,7 @@ try {
   });
   for (const k of [1, 2, 3]) if (!part || part === k) await PARTS[k]();
   const bad = rows.filter(r => r.fps < MIN);
+  console.log(`longest wait in movement ${Math.max(...rows.map(r => r.jump)).toFixed(0)} ms`);
   console.log(bad.length ? `${bad.length} of ${rows.length} under ${MIN} fps` : `all ${rows.length} at ${MIN} fps or more, processor ${slow} times slower`);
   assert.deepEqual(problems, []); assert.equal(bad.length, 0);
 } finally { await browser.close(); server.close(); }

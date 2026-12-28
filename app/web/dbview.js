@@ -3,7 +3,8 @@ import { cut, follow } from './long.js';
 import { t, lang } from './i18n.js';
 import * as st from './store.js';
 import { $, ic, layer, shut, toast, row as line, confirmSheet, pickFile, download, openLink } from './ui.js';
-import { marks, glide } from './motion.js';
+import { morph, parts } from './morph.js';
+import { fadeIn, marks, glide } from './motion.js';
 import * as D from './db.js';
 
 const { esc, titleOf, uid, live } = st;
@@ -361,12 +362,16 @@ export function databaseView(box, pageId, { go, inline = false, prefs }) {
     const props = page.db.props.filter(p => !v.hidden.includes(p.id));
     const btn = (d, icon, label, extra = '') => `<button data-d="${d}" aria-label="${esc(label)}" ${extra}>${ic(icon, 20)}</button>`;
     const scroll = [...box.querySelectorAll('.tw,.bv,.tl_')].map(x => x.scrollLeft);
-    box.innerHTML = `${inline ? `<button class="dbname" data-d="open">${page.icon ? `<i>${esc(page.icon)}</i>` : ic('table', 20)}<span>${esc(titleOf(page))}</span></button>` : ''}
+    const html = parts(`${inline ? `<button class="dbname" data-d="open">${page.icon ? `<i>${esc(page.icon)}</i>` : ic('table', 20)}<span>${esc(titleOf(page))}</span></button>` : ''}
 <div class="vtabs" role="tablist">${page.db.views.map(x => `<button role="tab" aria-selected="${x.id === v.id}" data-d="view" data-id="${x.id}">${ic(VIEW_ICON[x.type], 16)}<span>${esc(x.name)}</span></button>`).join('')}${btn('addView', 'plus', t('addView'))}</div>
 <div class="vbar">${btn('filter', 'funnel-simple', t('filter'), `aria-pressed="${!!v.filters.length}"`)}${btn('sort', 'arrows-down-up', t('sort'), `aria-pressed="${!!v.sort.length}"`)}${btn('find', 'magnifying-glass', t('search'), `aria-pressed="${searching}"`)}${btn('menu', 'dots-three', t('viewOptions'))}<span></span><button class="nw" data-d="new">${t('newRow')}</button>${btn('tpl', 'caret-down', t('templates'))}</div>
-${searching ? `<input class="field vq" type="search" value="${esc(search)}" placeholder="${t('search')}" aria-label="${t('search')}">` : ''}<div class="vbody"></div>`;
+${searching ? `<input class="field vq" type="search" value="${esc(search)}" placeholder="${t('search')}" aria-label="${t('search')}">` : ''}<div class="vbody" data-own></div>`);
+    // The tabs and the buttons stay; only the rows are built again.
+    const was = $('[role=tab][aria-selected=true]', box)?.dataset.id;
+    morph(box, html);
     body(page, v, ctx, rows, props);
-    box.querySelectorAll('.tw,.bv,.tl_').forEach((x, i) => { x.scrollLeft = scroll[i] || 0; });
+    if (was && was !== v.id) fadeIn($('.vbody', box));
+    box.querySelectorAll('.tw,.bv,.tl_').forEach((x, i) => { if (scroll[i]) x.scrollLeft = scroll[i]; });
     const q = $('.vq', box);
     if (q) q.oninput = () => { search = q.value; body(page, v, ctx, D.shownRows(rowsOf(page), v, ctx, search), props); };
   };
@@ -385,14 +390,14 @@ ${searching ? `<input class="field vq" type="search" value="${esc(search)}" plac
       const longest = text => rows.reduce((a, r) => { const n = text(r).length; return n > a[1] ? [r, n] : a; }, [rows[0], -1])[0];
       const sizer = () => `<tbody class="sizer" aria-hidden="true"><tr><td><span class="rn">${name(longest(titleOf))}</span></td>${props.map(p => `<td><span>${show(page, longest(r => D.textOf(r, p, ctx)), p)}</span></td>`).join('')}<td></td></tr></tbody>`;
       const foot = `<tr>${[D.propOf(page.db, 'title'), ...props].map(p => { const fn = v.calc[p.id]; return `<td><button data-d="calc" data-p="${p.id}">${fn ? `<small>${t('calc.' + fn)}</small> ${esc(D.total(rows, p, fn, ctx))}` : `<small class="hint_">${t('totalFn')}</small>`}</button></td>`; }).join('')}<td></td></tr>`;
-      at.innerHTML = `<div class="tw"><table class="dt"><thead>${head}</thead>${parts.map(g => `<tbody>${by ? `<tr class="grow"><td colspan="${props.length + 2}">${title(g)}</td></tr>` : ''}${cut(lists, g.rows, tr, 57, { tag: 'tr', first: 14, key: v.id })}</tbody>`).join('')}${lists.length ? sizer() : ''}<tfoot>${foot}</tfoot></table></div>${more({ key: '' })}`;
+      at.innerHTML = `<div class="tw"><table class="dt"><thead>${head}</thead>${parts.map(g => `<tbody>${by ? `<tr class="grow"><td colspan="${props.length + 2}">${title(g)}</td></tr>` : ''}${cut(lists, g.rows, tr, 57, { tag: 'tr', first: 10, key: v.id })}</tbody>`).join('')}${lists.length ? sizer() : ''}<tfoot>${foot}</tfoot></table></div>${more({ key: '' })}`;
     } else if (v.type === 'list') {
       at.innerHTML = parts.map(g => `${by ? title(g) : ''}<ul class="lv">${cut(lists, g.rows, r => `<li data-key="${r.id}"><button data-d="row" data-r="${r.id}"><b>${name(r)}</b>${facts(page, r, props)}</button></li>`, 52, { tag: 'li', key: v.id })}</ul>${more(g)}`).join('');
     } else if (v.type === 'gallery') {
       at.innerHTML = parts.map(g => `${by ? title(g) : ''}<div class="gv">${cut(lists, g.rows, card, 60, { key: v.id })}</div>${more(g)}`).join('');
       st.showFiles(at);
     } else if (v.type === 'board') {
-      at.innerHTML = by ? `<div class="bv">${parts.map(g => `<section>${title(g)}${cut(lists, g.rows, r => `<div class="bc">${card(r)}<button class="mv" data-d="moveCard" data-r="${r.id}" aria-label="${t('move')}: ${esc(titleOf(r))}">${ic('dots-three', 18)}</button></div>`, 82, { first: 10, key: v.id })}${more(g)}</section>`).join('')}</div>` : `<p class="none">${t('needGroup')}</p>`;
+      at.innerHTML = by ? `<div class="bv">${parts.map(g => `<section>${title(g)}${cut(lists, g.rows, r => `<div class="bc">${card(r)}<button class="mv" data-d="moveCard" data-r="${r.id}" aria-label="${t('move')}: ${esc(titleOf(r))}">${ic('dots-three', 18)}</button></div>`, 82, { first: 7, key: v.id })}${more(g)}</section>`).join('')}</div>` : `<p class="none">${t('needGroup')}</p>`;
     } else if (v.type === 'calendar') calendar(at, page, v, ctx, rows);
     else timeline(at, page, v, ctx, rows);
     stop?.();

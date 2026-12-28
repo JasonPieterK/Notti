@@ -1,12 +1,13 @@
 import { t, count, lang, setLang } from './i18n.js';
 import * as st from './store.js';
-import { $, ic, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile } from './ui.js';
+import { $, ic, loadIcons, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile } from './ui.js';
 import { editor, shrink } from './editor.js';
 import { drawing } from './draw.js';
 import { databaseView, rowProps, chooseKind, makeDatabase, fillRows, sampleTable } from './dbview.js';
 import { GROUPS, TEMPLATES, blocksOf, templateOf, forYou } from './templates.js';
-import { quiet, leaving, arrive, marks, glide, cascade } from './motion.js';
+import { AFTER, quiet, leaving, arrive, marks, glide, cascade } from './motion.js';
 import { cut, follow } from './long.js';
+import { morph, parts } from './morph.js';
 import { mascot, wake, hop } from './mascot.js';
 import { intro, swatches, greeting } from './intro.js';
 import * as sync from './sync.js';
@@ -15,7 +16,7 @@ import { accountHtml, accountClick } from './account.js';
 import { exportMarkdown, exportCsv, exportHtml, exportPdf, exportAll, importPick } from './export.js';
 
 const { esc, notes, prefs, titleOf } = st;
-const app = $('#app');
+const app = $('#screen'), homeMain = $('#home'); // on phones Home stays in place under the other screens, so Back is instant
 let ed = null, leave = () => {}, saveNow = () => {}, homeScroll = 0;
 
 // ---- Theme
@@ -60,9 +61,9 @@ addEventListener('popstate', e => {
 
 function render() {
   // The same screen again: rows slide to their new place.
-  const again = last === route()[0] && last !== null, before = again ? marks(app) : new Map;
+  const again = last === route()[0] && last !== null, root = homeMain.on ? homeMain : app, before = again ? marks(root) : new Map;
   draw();
-  if (again) glide(app, before);
+  if (again) glide(root, before);
   last = prefs.intro ? route()[0] || '' : null;
   seen = depth();
   shownAt = location.hash;
@@ -73,6 +74,8 @@ function draw() {
   $('#print')?.remove();
   ed = null;
   const [page, id] = route();
+  if (page || !prefs.intro || wideScreen.matches) { homeMain.on = false; homeMain.classList.add('away'); }
+  if (!prefs.intro) homeMain.replaceChildren();
   if (!prefs.intro) return intro({ app, paint, depth, make: makePage, done: welcome });
   if (page === 'n' && st.live(id)) return noteScreen(notes.get(id));
   if (page === 'search') return searchScreen(decodeURIComponent(id || ''));
@@ -90,7 +93,7 @@ const side = () => wideScreen.matches ? `${tabs()}<button class="row" data-a="se
 const shell = main => `<div class="shell"><aside>${side()}</aside><main>${main}</main></div>`;
 
 // One click handler for the page. A button names its action in data-a.
-app.addEventListener('click', e => {
+$('#app').addEventListener('click', e => {
   const link = e.target.closest('a[href^="#/"]');
   if (link) { e.preventDefault(); return go(link.getAttribute('href')); }
   const b = e.target.closest('[data-a]');
@@ -157,9 +160,19 @@ const dock = () => `<div class="dock"><button class="find" data-a="search">${ic(
 function homeScreen() {
   const recents = listed().sort((a, b) => b.updated - a.updated).slice(0, 10);
   const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1>`, empty = `<div class="calm first"><h1>${t('e.title')}</h1><p>${t('e.sub')}</p><button class="lnk" data-a="gallery">${t('templates')}</button></div><div class="peek_">${mascot('look', 150, 'peek')}</div>`;
-  app.innerHTML = shell(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
+  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
 ${prefs.tip && recents.length ? `<div class="hint"><span>${t('hint')}</span>${btn('tip', 'x', t('closeTip'), '', 14)}</div>` : ''}`);
-  st.showFiles(app);
+  st.showFiles(html);
+  // Home stays in memory: coming back changes only the rows that are different.
+  if (wideScreen.matches) { app.innerHTML = shell(''); $('main').append(html); }
+  else {
+    app.innerHTML = '';
+    morph(homeMain, html);
+    homeMain.getAnimations().forEach(x => x.cancel());
+    homeMain.on = true;
+    homeMain.classList.remove('away');
+    return;
+  }
   const box = $('.scroll');
   box.scrollTop = homeScroll;
   leave = () => { homeScroll = box.scrollTop; };
@@ -168,7 +181,7 @@ function inboxScreen() {
   app.innerHTML = shell(`<div class="scroll home"><div class="phone">${tabs()}</div><div class="calm">${ic('check', 44)}<h1>${t('in.u')}</h1><p>${t('in.s')}</p></div></div>${dock()}`);
 }
 // A long press on a page opens its menu.
-app.addEventListener('contextmenu', e => { const c = e.target.closest('.rc[data-id]'); if (c) { e.preventDefault(); noteMenu(notes.get(c.dataset.id)); } });
+$('#app').addEventListener('contextmenu', e => { const c = e.target.closest('.rc[data-id]'); if (c) { e.preventDefault(); noteMenu(notes.get(c.dataset.id)); } });
 
 // ---- Covers and stickers
 const art = (cover, c = '') => cover.startsWith('file:') ? `<img class="art ${c}" data-file="${esc(cover.slice(5))}" alt="">` : `<img class="art ${c}" src="art/${esc(cover.slice(4))}.webp" alt="" draggable="false">`;
@@ -178,11 +191,9 @@ const sticker = s => `<img class="stk" src="stickers/${esc(s)}.svg" alt="">`;
 const crumbs = n => { const out = []; for (let p = st.parentOf(n); p; p = st.parentOf(p)) out.unshift(p); return out; };
 function noteScreen(n) {
   const isDb = !!n.db, isRow = !!st.live(n.parent)?.db;
-  app.innerHTML = shell(`<div class="note ${quiet() || wideScreen.matches ? '' : 'opening'} ${isDb ? 'isdb' : ''} ${n.locked ? 'locked' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>${st.parentOf(n) ? `<nav class="path" aria-label="${t('path')}"><a href="#/">${t('home')}</a>${crumbs(n).map(x => `<a href="#/n/${x.id}">${x.icon ? esc(x.icon) + ' ' : ''}${esc(titleOf(x))}</a>`).join('')}</nav>` : ''}
+  app.innerHTML = shell(`<div class="note ${isDb ? 'isdb' : ''} ${n.locked ? 'locked' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>${st.parentOf(n) ? `<nav class="path" aria-label="${t('path')}"><a href="#/">${t('home')}</a>${crumbs(n).map(x => `<a href="#/n/${x.id}">${x.icon ? esc(x.icon) + ' ' : ''}${esc(titleOf(x))}</a>`).join('')}</nav>` : ''}
 <div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div>${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div><div class="use"></div></article></div>
 <div class="bar" role="toolbar" aria-label="${t('add')}"></div></div>`);
-  const page = $('.note');
-  setTimeout(() => page.classList.remove('opening'), 380); // the lines below the screen come after the slide
   if (prefs.last !== n.id) { prefs.last = n.id; st.savePrefs(); }
   $('.path')?.scrollTo(1e4, 0);
   const title = $('.title'), size = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
@@ -241,7 +252,7 @@ function noteScreen(n) {
     if (notes.get(n.id) === n && !n.deleted && st.isBlank(n) && !n.starter && !st.backlinks(n.id).length && !st.alive().some(x => x.parent === n.id || x.blocks.some(b => b.n === n.id))) st.erase(n.id).catch(() => {});
   };
   look(); extra();
-  document.fonts.ready.then(() => title.isConnected && size());
+  if (document.fonts.status !== 'loaded') document.fonts.ready.then(() => title.isConnected && size());
   addEventListener('resize', size);
 }
 async function share(n) {
@@ -497,7 +508,7 @@ function trashScreen() {
 }
 
 // ---- Settings: a short list of topics. Each one opens its own page; a wide screen shows both side by side.
-wideScreen.onchange = () => { const x = $('aside'); if (x) x.innerHTML = side(); if (route()[0] === 'settings' && !$('#layer').classList.contains('on')) render(); };
+wideScreen.onchange = () => { const x = $('aside'); if (x) x.innerHTML = side(); if (!route()[0] && prefs.intro) render(); if (route()[0] === 'settings' && !$('#layer').classList.contains('on')) render(); };
 const THEME_NAMES = { system: 'automatic', light: 'light', dark: 'dark' };
 function settingsScreen(id) {
   const wide = wideScreen.matches, names = { en: 'English', id: 'Indonesia' };
@@ -656,7 +667,7 @@ async function splash(fresh) {
 st.events.failed = () => toast(t('noSave'));
 try {
   setLang(navigator.language.slice(0, 2));
-  await st.load();
+  await Promise.all([st.load(), loadIcons()]);
   if (prefs.lang) setLang(prefs.lang);
   await sync.load();
   paint();

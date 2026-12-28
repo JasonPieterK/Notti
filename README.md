@@ -7,7 +7,7 @@ Status: Android test app 0.8.0.
 - `app/web/`: the app itself, plain HTML, CSS and JavaScript
 - `app/core/`: the search core in Rust. `sh app/build.sh` builds it into the app
 - `app/android/`: the Android app that shows `app/web`
-- `app/test.mjs`: checks the app in a phone-size browser. `app/motion.test.mjs` checks the movement, `app/graph.test.mjs` the graph, `app/speed.test.mjs` the speed (each screen at 40 pictures a second or more with the processor 8 times slower; run it alone)
+- `app/test.mjs`: checks the app in a phone-size browser. `app/motion.test.mjs` checks the movement, `app/graph.test.mjs` the graph, `app/speed.test.mjs` the speed (55 pictures a second or more with the processor 4 times slower, 40 with 8 times; run it alone)
 
 - `brand/`: logo files, icons and the one-page logo guide
 - `design/mockups/`: app screens

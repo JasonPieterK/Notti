@@ -3,7 +3,7 @@
 import { t, lang } from './i18n.js';
 import { esc, clean, TYPES, FOLDS, HEADS, COLOURS, MAX_INDENT, webAddress, numbers, titleOf, notes, live, alive, saveFile, getFile, showFiles, newNote, saveNote, dateText, inside, move } from './store.js';
 import { $, ic, layer, shut, toast, pickFile, download, openLink, localDay } from './ui.js';
-import { shiftBlocks, strike } from './motion.js';
+import { AFTER, quiet, shiftBlocks, strike } from './motion.js';
 import { drawing, openDrawing } from './draw.js';
 import { chooseKind, makeDatabase } from './dbview.js';
 
@@ -18,6 +18,12 @@ function tree(el) {
   return out;
 }
 let showDatabase = () => {}; // set by editor(), used when a database block is drawn
+let setUp = false; // these two hold for the whole session
+/** How many blocks fill the first screen. Each is counted a little lower than it is, so the screen is never half empty. */
+function firstScreen(list, note) {
+  let room = innerHeight - 60 - (note.cover ? 140 : 0) - (note.icon ? 70 : 0);
+  return Math.max(6, list.findIndex(b => (room -= 28 + 22 * Math.floor((b.h || '').length / 60)) < 0));
+}
 const MAX_FILE = 50e6; // shortcut: a backup holds every file as text, so keep files small; raise with a zip backup
 
 let katex;
@@ -96,14 +102,61 @@ function read(el) {
 
 export function editor(root, bar, note, { changed, go, pickEmoji, database, locked }) {
   showDatabase = database;
-  const blocks = () => [...root.children].map(read).filter(Boolean);
+  const blocks = () => { fill(); return [...root.children].map(read).filter(Boolean); };
   let past = [], future = [], shown = '', last = null, busy = false, pop = null;
 
   function show(list) {
+    rest = null;
     root.replaceChildren(...list.map(make));
     tidy();
     showFiles(root);
   }
+  // A long page slides in with its first lines. The others follow after the slide, or at once when they are needed.
+  let rest = null, asRead = []; // asRead: what is on the page now, block by block
+  function start(list) {
+    const first = firstScreen(list, note);
+    const from = quiet() || list.length <= first + 8 || list.some(b => b.t === 'toc' || b.c) ? list.length : first;
+    show(list.slice(0, from));
+    if (from === list.length) { asRead = [...root.children].map(read).filter(Boolean); return ready(); }
+    while (root.children.length > from) root.lastElementChild.remove(); // the empty line that ends each page
+    asRead = [...root.children].map(read);
+    rest = list.slice(from);
+    setTimeout(some, AFTER);
+  }
+  function grow(n) {
+    const more = rest.splice(0, n).map(make);
+    root.append(...more);
+    asRead.push(...more.map(read));
+  }
+  function some() {
+    if (!rest || !root.isConnected) return;
+    grow(8);
+    if (rest.length) setTimeout(some, 24); else fill();
+  }
+  /** Every line now. */
+  function fill() {
+    if (!rest) return;
+    grow(rest.length);
+    rest = null;
+    const end = root.lastElementChild;
+    tidy();
+    if (root.lastElementChild !== end) asRead.push(read(root.lastElementChild));
+    showFiles(root);
+    ready();
+  }
+  function ready() {
+    if (locked) {
+      root.querySelectorAll('[contenteditable]:not([contenteditable=false])').forEach(x => { x.contentEditable = 'false'; });
+      root.querySelectorAll('input').forEach(x => { x.readOnly = true; });
+    }
+    shown = JSON.stringify(asRead.filter(Boolean));
+    asRead = [];
+    seen.observe(root, { childList: true, subtree: true, characterData: true, attributes: true });
+    seen.takeRecords();
+  }
+  // Tells if anything changed, so a page that was only read is not read out again block by block.
+  let touched = false;
+  const seen = new MutationObserver(() => { touched = true; });
   function tidy() {
     for (const n of [...root.childNodes]) {
       if (n.nodeType === 1 && n.classList.contains('b') && (isText(n) || n.data)) continue;
@@ -134,6 +187,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     navs.forEach(x => { if (x.sig !== list) x.innerHTML = x.sig = list; });
   }
   function save() {
+    touched = false; seen.takeRecords();
     const now = JSON.stringify(blocks());
     if (now === shown) return;
     past.push(shown);
@@ -145,8 +199,9 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     if (pop) drawMenu(); // the page can move when a tag shows up
   }
   let timer;
-  const soon = () => { clearTimeout(timer); timer = setTimeout(save, 350); };
-  const flush = () => { clearTimeout(timer); save(); };
+  let waiting = false; // a change that is not saved yet
+  const soon = () => { waiting = true; clearTimeout(timer); timer = setTimeout(flush, 350); };
+  const flush = () => { waiting = false; clearTimeout(timer); save(); };
   function step(from, to) {
     flush();
     if (!from.length) return;
@@ -673,17 +728,13 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
   document.addEventListener('selectionchange', moved);
   root.addEventListener('blur', () => { menu.hidden = true; pop = null; });
 
-  document.execCommand('defaultParagraphSeparator', false, 'div');
-  document.execCommand('styleWithCSS', false, false);
-  show(note.blocks);
-  if (locked) {
-    root.contentEditable = 'false';
-    root.querySelectorAll('[contenteditable]:not([contenteditable=false])').forEach(x => { x.contentEditable = 'false'; });
-    root.querySelectorAll('input').forEach(x => { x.readOnly = true; });
-  }
-  shown = JSON.stringify(blocks());
+  if (!setUp) setTimeout(() => { setUp = true; document.execCommand('defaultParagraphSeparator', false, 'div'); document.execCommand('styleWithCSS', false, false); }, AFTER); // the phone starts with the same two values
+  if (locked) root.contentEditable = 'false';
+  for (const x of ['pointerdown', 'focusin', 'keydown', 'beforeinput']) { root.addEventListener(x, fill, true); bar.addEventListener(x, fill, true); }
+  root.closest('.scroll')?.addEventListener('scroll', fill, { once: true, passive: true });
+  start(note.blocks);
   buttons();
-  return { flush, focus: () => { root.focus(); caret(root.firstElementChild); }, load: list => { show(list); flush(); } };
+  return { flush: () => { if (rest) return; if (touched || waiting || seen.takeRecords().length) flush(); }, focus: () => { root.focus(); caret(root.firstElementChild); }, load: list => { show(list); flush(); } };
 }
 
 /** Makes a photo small enough to keep, and drops its hidden location data. */
