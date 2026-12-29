@@ -1,5 +1,6 @@
 // The graph: a dot for each page, a line for each link. Drawn on a canvas, so many pages stay smooth on a phone.
 // A list with the same pages, not visible, serves keyboards and screen readers.
+import { pic, iconPath } from './icons.js';
 import { t, count } from './i18n.js';
 import { esc, titleOf, alive, live, parentOf, isBlank, prefs, savePrefs } from './store.js';
 import { $, ic, layer, choice } from './ui.js';
@@ -46,14 +47,13 @@ function groupColours() {
   return n => groups.indexOf(top(n).id) + 1;
 }
 
-// Each emoji is written once, large, and every dot uses a smaller copy.
+// Each icon is drawn once, large, and every dot uses a smaller copy.
 const emojis = new Map;
-function emojiOf(text, size, colour) {
-  const k = text + size + colour;
+function emojiOf(icon, size, colour) {
+  const k = icon + size + colour;
   if (!emojis.has(k)) {
     const pic = Object.assign(document.createElement('canvas'), { width: size * 1.4, height: size * 1.4 }), g = pic.getContext('2d');
-    g.font = `${size}px Rubik, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = colour;
-    g.fillText(text, pic.width / 2, pic.height / 2 + size * .07);
+    g.translate(size * .2, size * .2); g.scale(size / 256, size / 256); g.fillStyle = colour; g.fill(new Path2D(iconPath(icon)));
     if (emojis.size > 300) emojis.clear();
     emojis.set(k, pic);
   }
@@ -359,7 +359,7 @@ export function openGraph(box, { id, all, head, show, go, again }) {
   const about = d => count('graph.l', d.near.size);
   function choose(d, centre) {
     chosen = d;
-    card.innerHTML = d ? `<span><b>${d.icon ? `<i class="emo">${esc(d.icon)}</i> ` : ''}${esc(titleOf(d.n))}</b><small>${about(d)}</small></span><a class="cta" href="#/n/${d.id}">${t('graph.open')}</a>` : '';
+    card.innerHTML = d ? `<span><b>${d.icon ? `<i class="emo">${pic(d.icon)}</i> ` : ''}${esc(titleOf(d.n))}</b><small>${about(d)}</small></span><a class="cta" href="#/n/${d.id}">${t('graph.open')}</a>` : '';
     area.classList.toggle('on', !!d);
     if (d && centre) { cam.x = w / 2 - d.x * cam.k; cam.y = h / 2 - 50 - d.y * cam.k; touched = true; }
     const under = d && w ? d.y * cam.k + cam.y + size(d) + 40 - (h - card.offsetHeight - 24) : 0;

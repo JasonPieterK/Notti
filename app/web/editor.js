@@ -1,5 +1,6 @@
 // The note body: one editable area. Each child is a block: text, list item, table, photo, drawing and so on.
 // Nesting is an indent level on each block (data-i). A toggle hides the deeper blocks that follow it.
+import { pic, picUrl } from './icons.js';
 import { t, lang } from './i18n.js';
 import { esc, clean, TYPES, FOLDS, HEADS, COLOURS, MAX_INDENT, webAddress, numbers, titleOf, notes, live, alive, saveFile, getFile, showFiles, newNote, saveNote, dateText, inside, move } from './store.js';
 import { $, ic, layer, shut, toast, pickFile, download, openLink, localDay } from './ui.js';
@@ -49,7 +50,7 @@ function make(b) {
     el.innerHTML = b.h || '<br>';
     if (b.done) el.dataset.done = '1';
     if (b.c) el.dataset.c = '1';
-    if (b.t === 'callout') el.dataset.emo = b.e || '💡';
+    if (b.t === 'callout') calloutIcon(el, b.e);
     mark(el);
     return el;
   }
@@ -69,7 +70,7 @@ function make(b) {
     toc: () => `<nav class="toc" aria-label="${t('toc')}"></nav>`,
     db: () => { el.classList.toggle('gone', !live(b.n)); return '<div class="dbv"></div>'; },
     draw: () => `<button class="dr" data-e="draw" aria-label="${t('edit')}">${drawing(b.d)}</button>`,
-    page: () => { const n = live(b.n); el.classList.toggle('gone', !n); /* kept, so the page comes back after Restore */ return `<button class="pg" data-note="${esc(b.n)}">${n?.icon ? `<i>${esc(n.icon)}</i>` : ic('file-text', 22)}<span>${esc(titleOf(n))}</span></button>`; },
+    page: () => { const n = live(b.n); el.classList.toggle('gone', !n); /* kept, so the page comes back after Restore */ return `<button class="pg" data-note="${esc(b.n)}">${n?.icon ? `<i class="emo">${pic(n.icon)}</i>` : ic('file-text', 22)}<span>${esc(titleOf(n))}</span></button>`; },
     table: () => `<div class="ts"><table class="${b.plain ? 'plain_' : ''}">${b.r.map(r => `<tr>${r.map(c => `<td contenteditable="true">${c || '<br>'}</td>`).join('')}</tr>`).join('')}</table></div>`,
   };
   el.innerHTML = (views[b.t]?.() || '') + more;
@@ -86,7 +87,7 @@ function mark(el) {
   else { el.removeAttribute('role'); el.removeAttribute('aria-checked'); delete el.dataset.done; }
   if (FOLDS.includes(type)) el.setAttribute('aria-expanded', !el.dataset.c);
   else { el.removeAttribute('aria-expanded'); delete el.dataset.c; }
-  if (type === 'callout') el.dataset.emo ||= '💡'; else delete el.dataset.emo;
+  if (type === 'callout') calloutIcon(el, el.dataset.emo); else delete el.dataset.emo;
 }
 const html = el => clean(el.innerHTML).replace(/(<br>)+$/, '');
 function read(el) {
@@ -100,6 +101,7 @@ function read(el) {
   return { ...b, ...(text && { cap: text }), ...extra };
 }
 
+const calloutIcon = (el, v) => { el.dataset.emo = v || 'lightbulb'; el.style.setProperty('--ico', picUrl(el.dataset.emo)); };
 export function editor(root, bar, note, { changed, go, pickEmoji, database, locked, mention }) {
   showDatabase = database;
   const blocks = () => { fill(); return [...root.children].map(read).filter(Boolean); };
@@ -451,7 +453,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     const group = tree(el), data = lifted(group);
     const taken = new Set([note.id, ...data.flatMap(b => (b.n ? [b.n, ...inside(b.n).map(x => x.id)] : []))]);
     const list = alive().filter(x => !taken.has(x.id) && !x.db && !x.locked && (x.title || x.parent)).sort((a, b) => b.updated - a.updated).slice(0, 100);
-    const rows = list.map(x => `<button class="row" data-l="to" data-id="${x.id}">${x.icon ? `<i class="emo">${esc(x.icon)}</i>` : ic('file-text', 21)}<span>${esc(titleOf(x))}</span></button>`).join('');
+    const rows = list.map(x => `<button class="row" data-l="to" data-id="${x.id}">${x.icon ? `<i class="emo">${pic(x.icon)}</i>` : ic('file-text', 21)}<span>${esc(titleOf(x))}</span></button>`).join('');
     layer(`<h1>${t('move')}</h1>${rows || `<p>${t('noPages')}</p>`}`, {
       act: { to: b => shut(async () => {
         const to = notes.get(b.dataset.id);
@@ -694,7 +696,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     const b = box(e), link = e.target.closest('[data-note]'), act = e.target.closest('[data-e]')?.dataset.e;
     if (locked && (b?.dataset.t === 'todo' || b?.dataset.t === 'callout' || act === 'draw' || act === 'eq')) return;
     if (b?.dataset.t === 'todo') return tick(b);
-    if (b?.dataset.t === 'callout') return pickEmoji(b.dataset.emo, x => { b.dataset.emo = x || '💡'; flush(); });
+    if (b?.dataset.t === 'callout') return pickEmoji(b.dataset.emo, x => { calloutIcon(b, x); flush(); });
     if (b) return fold(b);
     if (link) { const n = notes.get(link.dataset.note); return n && !n.deleted ? go('#/n/' + n.id) : toast(t('noMatch')); }
     if (act === 'draw') sketch(e.target.closest('.b'));

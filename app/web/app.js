@@ -1,3 +1,4 @@
+import { pic, picUrl, iconName, findIcons } from './icons.js';
 import { t, count, lang, setLang } from './i18n.js';
 import * as st from './store.js';
 import { $, ic, loadIcons, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile, choice, pickSheet, holdSheet, typeSheet } from './ui.js';
@@ -141,7 +142,7 @@ function create(x = {}) {
 function mentions(n, name) {
   const book = bookOf(n);
   if (!book || book.book.type !== 'fiction' || name.length < 2 || st.alive().some(x => titleOf(x).toLowerCase() === name.toLowerCase())) return [];
-  return [['people', 'bk.newPerson', 'smiley', '🧑'], ['places', 'bk.newPlace', 'globe', '🗺️']].map(([k, label, i, icon]) => ({
+  return [['people', 'bk.newPerson', 'smiley', 'user'], ['places', 'bk.newPlace', 'globe', 'map-trifold']].map(([k, label, i, icon]) => ({
     i, a: t(label, { n: name }),
     make: () => {
       const home = st.live(book.book[k]) || book, x = st.newNote({ parent: home.id, title: name, icon });
@@ -154,9 +155,9 @@ function mentions(n, name) {
 }
 
 // ---- Parts of Home. Wide screens show them beside every page.
-const pageIcon = n => n.icon ? `<i class="emo">${esc(n.icon)}</i>` : ic(n.db ? 'table' : st.isBlank(n) ? 'file' : 'file-text', 21);
+const pageIcon = n => n.icon ? `<i class="emo">${pic(n.icon)}</i>` : ic(n.db ? 'table' : st.isBlank(n) ? 'file' : 'file-text', 21);
 const listed = () => st.alive().filter(n => !st.isBlank(n) || n.starter || st.parentOf(n));
-const spaceMark = () => (prefs.spaceIcon ? `<i class="emo">${esc(prefs.spaceIcon)}</i>` : '<img src="logo/symbol-ink.svg" alt="">');
+const spaceMark = () => (prefs.spaceIcon ? `<i class="emo">${pic(prefs.spaceIcon)}</i>` : '<img src="logo/symbol-ink.svg" alt="">');
 const tabs = () => `<header class="top"><button class="space" data-a="space" aria-label="${t('workspace')}">${spaceMark()}${prefs.space ? `<b>${esc(prefs.space)}</b>` : ''}</button>${[['home', 'house', ''], ['inbox', 'tray', 'inbox']].map(([a, i, p]) => { const on = (route()[0] || '') === p; return btn(a, on ? i + '-fill' : i, t(a), 'tab', 23, on ? 'aria-current="page"' : ''); }).join('')}</header>`;
 function treeRow(n, seen, parents) {
   const has = !n.db && parents.has(n.id), open = has && prefs.open.includes(n.id) && !seen.has(n.id), name = titleOf(n), here = route()[0] === 'n' && route()[1] === n.id;
@@ -244,7 +245,7 @@ function noteScreen(n) {
     c.classList.toggle('on', !!n.cover);
     if (n.sticker) c.insertAdjacentHTML('beforeend', sticker(n.sticker));
     c.classList.toggle('st', !!n.sticker);
-    $('.pgi').textContent = n.icon;
+    $('.pgi').innerHTML = n.icon ? pic(n.icon) : '';
     $('.pgi').hidden = !n.icon;
     $('.note').dataset.font = n.font || prefs.font; // a page's own font wins
     $('.note').classList.toggle('small', !!n.small);
@@ -388,7 +389,7 @@ const suggested = () => [...new Set([...forYou(prefs.uses), ...['shopping', 'jou
 function pageHtml(blocks) {
   const nums = st.numbers(blocks);
   return blocks.map((b, i) => {
-    const at = `class="b" data-t="${b.t}" ${b.k ? `data-k="${b.k}"` : ''} ${b.i ? `data-i="${b.i}"` : ''} ${b.done ? 'data-done="1"' : ''} ${b.t === 'callout' ? `data-emo="${esc(b.e || '💡')}"` : ''} ${nums[i] ? `data-num="${nums[i]}"` : ''}`;
+    const at = `class="b" data-t="${b.t}" ${b.k ? `data-k="${b.k}"` : ''} ${b.i ? `data-i="${b.i}"` : ''} ${b.done ? 'data-done="1"' : ''} ${b.t === 'callout' ? `style="--ico:${esc(picUrl(b.e || 'lightbulb'))}"` : ''} ${nums[i] ? `data-num="${nums[i]}"` : ''}`;
     if (b.t === 'hr') return `<div ${at}><hr></div>`;
     if (b.t === 'table') return `<div ${at}><div class="ts"><table class="${b.plain ? 'plain_' : ''}">${b.r.map(r => `<tr>${r.map(c => `<td>${c || '&nbsp;'}</td>`).join('')}</tr>`).join('')}</table></div></div>`;
     return st.TYPES.includes(b.t) ? `<div ${at}>${b.h || '<br>'}</div>` : '';
@@ -398,7 +399,7 @@ const insideOf = (built, own, max) => built?.db ? sampleTable(built.db, built.ro
 let only = ''; // the group on show
 /** A template as a small picture of its page, with its name under it. */
 const card = (id, icon, name, colour, inner, attrs = `data-t_="${esc(id)}" data-key="${esc(id)}"`) => `<button class="tc" ${attrs} data-tone="${colour}" aria-label="${esc(name)}"><span class="mini" aria-hidden="true"><span class="body">${inner}</span></span><b>${icon}<span>${esc(name)}</span></b></button>`;
-const built = (x, attrs) => card(x.id, `<i class="emo">${x.icon}</i>`, inLang(x.title), GROUPS[x.group], insideOf(x, null, 5), attrs);
+const built = (x, attrs) => card(x.id, `<i class="emo">${pic(x.icon)}</i>`, inLang(x.title), GROUPS[x.group], insideOf(x, null, 5), attrs);
 function templatesScreen() {
   const mine = st.ownTemplates(), you = forYou(prefs.uses).slice(0, 6), groups = Object.keys(GROUPS);
   const part = (title, cards, c = '') => `<section class="tgr"><h2>${title}</h2><div class="tcs ${c}">${cards.join('')}</div></section>`;
@@ -436,7 +437,7 @@ function templatesScreen() {
 }
 function templateSheet(built, own) {
   const name = built ? inLang(built.title) : own.tpl, colour = built ? GROUPS[built.group] : tone(own.id), icon = built ? built.icon : own.icon;
-  layer(`<h1>${esc(name)}</h1><div class="paper" data-tone="${colour}"><div class="sheet_">${icon ? `<i class="pgi">${esc(icon)}</i>` : ''}<h2>${esc(built ? name : own.title || name)}</h2><div class="body">${own?.db ? `<p>${t('db')}</p>` : insideOf(built, own)}</div></div></div><button class="cta wide" data-l="use">${t('useTemplate')}</button>${own ? group(row('rename', 'pencil-simple-line', t('rename')) + row('kill', 'trash', t('removeItem'), 'data-bad')) : ''}`, {
+  layer(`<h1>${esc(name)}</h1><div class="paper" data-tone="${colour}"><div class="sheet_">${icon ? `<i class="pgi">${pic(icon)}</i>` : ''}<h2>${esc(built ? name : own.title || name)}</h2><div class="body">${own?.db ? `<p>${t('db')}</p>` : insideOf(built, own)}</div></div></div><button class="cta wide" data-l="use">${t('useTemplate')}</button>${own ? group(row('rename', 'pencil-simple-line', t('rename')) + row('kill', 'trash', t('removeItem'), 'data-bad')) : ''}`, {
     act: {
       use: () => shut(async () => go('#/n/' + (own ? await st.duplicate(own, own.title, '') : await makePage(built.id)).id)),
       rename: () => askText(t('rename'), own.tpl, v => { own.tpl = v; st.saveNote(own).then(render, () => {}); }),
@@ -456,10 +457,12 @@ function moveSheet(n) {
     act: { to: b => shut(async () => { ed?.flush(); await st.move(n, b.dataset.id); render(); }) },
   });
 }
-const EMOJI = '📝 📌 ✅ ⭐ 🔥 💡 📚 📖 📓 📅 🗂️ 📁 📊 📈 💼 💻 📱 ✉️ 📞 🔒 🔑 🧰 🛠️ ⚙️ 🏠 🏫 🏢 🏥 🏖️ 🏔️ 🗺️ ✈️ 🚗 🚲 🚆 🛒 🛍️ 💰 💳 🎁 🍳 🍜 🍎 🥗 ☕ 🌱 🌵 🌸 🍂 🌙 ☀️ 🌧️ 🐱 🐶 🐰 🦊 🎵 🎬 🎨 📷 🎮 ⚽ 🏃 🧘 ❤️ 👋 😀 🤔 🎉 🚀 🎯'.split(' ');
 function pickIcon(n, apply) {
-  layer(`<h1>${t('icon')}</h1><div class="emos">${EMOJI.map(x => `<button data-l="pick" data-id="${x}" aria-pressed="${x === n.icon}">${x}</button>`).join('')}</div>${n.icon ? `<button class="lnk" data-l="none">${t('removeIcon')}</button>` : ''}`, {
+  const now = iconName(n.icon);
+  const grid = q => findIcons(q).map(x => `<button data-l="pick" data-id="${x}" aria-label="${x.replaceAll('-', ' ')}" aria-pressed="${x === now}">${pic(x)}</button>`).join('') || `<p>${t('noIcons')}</p>`;
+  layer(`<h1>${t('icon')}</h1><input class="field" type="search" enterkeyhint="search" autocomplete="off" aria-label="${t('findIcon')}" placeholder="${t('findIcon')}"><div class="emos">${grid('')}</div>${n.icon ? `<button class="lnk" data-l="none">${t('removeIcon')}</button>` : ''}`, {
     act: { pick: b => shut(() => apply({ icon: b.dataset.id })), none: () => shut(() => apply({ icon: '' })) },
+    ready: box => { $('input', box).oninput = e => { $('.emos', box).innerHTML = grid(e.target.value); }; },
   });
 }
 const covers = now => `<h2>${t('cover')}</h2><div class="rw"><button class="no" data-l="cover" data-id="" aria-pressed="${!now}" aria-label="${t('none')}">${ic('x', 22)}</button>${st.ARTS.map(a => `<button data-l="cover" data-id="art:${a}" aria-pressed="${now === 'art:' + a}" aria-label="${t('cover')}: ${a}">${art('art:' + a)}</button>`).join('')}<button class="no" data-l="own" aria-pressed="${now.startsWith('file:')}" aria-label="${t('ownPhoto')}">${ic('image', 24)}</button></div>`;

@@ -44,7 +44,7 @@ const paceLine = (b, words) => {
 /** Makes the book, its first chapters and its helper pages. */
 export async function makeBook({ title, type, goal }) {
   const at = Date.now();
-  const book = st.newNote({ title: title.trim() || t('bk.untitled'), icon: '📖', book: { type, goal } });
+  const book = st.newNote({ title: title.trim() || t('bk.untitled'), icon: 'book-open', book: { type, goal } });
   const fiction = type === 'fiction';
   const page = async (icon, key, heads) => {
     const n = st.newNote({ parent: book.id, title: t(key), icon, blocks: heads.flatMap(h => [{ t: 'h2', h: esc(t(h)) }, { t: 'text', h: '' }]) });
@@ -52,8 +52,8 @@ export async function makeBook({ title, type, goal }) {
     return { t: 'page', n: n.id };
   };
   const helpers = fiction
-    ? [await page('🧑', 'bk.people', ['bk.who', 'bk.wants']), await page('🗺️', 'bk.world', ['bk.places', 'bk.notes'])]
-    : [await page('🎯', 'bk.reader', ['bk.forWhom', 'bk.promise']), await page('🔎', 'bk.research', ['bk.sources', 'bk.notes'])];
+    ? [await page('user', 'bk.people', ['bk.who', 'bk.wants']), await page('map-trifold', 'bk.world', ['bk.places', 'bk.notes'])]
+    : [await page('target', 'bk.reader', ['bk.forWhom', 'bk.promise']), await page('magnifying-glass', 'bk.research', ['bk.sources', 'bk.notes'])];
   book.blocks = [{ t: 'callout', h: esc(t(fiction ? 'bk.premise' : 'bk.idea')) }, ...helpers];
   book.book[fiction ? 'people' : 'reader'] = helpers[0].n;
   if (fiction) book.book.places = helpers[1].n;

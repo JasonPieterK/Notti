@@ -153,7 +153,7 @@ await tap('Get started');
   });
   await step('icon, font, duplicate', async () => {
     await home(); await p.locator('.phone .s-private .tr a', { hasText: 'Travel' }).click(); await tap('More'); await shot('13-actions');
-    await p.locator('.sheet').getByText('Add icon').click(); await tap('🚆'); await p.locator('.pgi', { hasText: '🚆' }).waitFor();
+    await p.locator('.sheet').getByText('Add icon').click(); await p.locator('.sheet input').fill('kereta'); await p.locator('.sheet [data-id=train]').click(); await p.locator('.pgi .pic').waitFor();
     await tap('More'); await p.locator('.fonts').getByText('Serif').click(); await tap('Close');
     assert.equal(await p.locator('.note').getAttribute('data-font'), 'serif'); await shot('13-page');
     await tap('More'); await p.locator('.sheet').getByText('Duplicate').click(); await p.waitForFunction(() => document.querySelector('.title')?.value === 'Travel (copy)');
