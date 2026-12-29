@@ -13,7 +13,7 @@ export const notes = new Map();
 export const ACCENTS = ['', 'tomato', 'egg', 'leaf', 'sky', 'plum', 'berry'];
 export const FONTS = ['', 'serif', 'mono'];
 // `folders` is only read to turn the folders of version 0.1 into pages.
-export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, name: '', photo: '', space: '', spaceIcon: '', dates: 'auto', textSize: 'm', start: 'home', last: '', accent: '', uses: [], graph: {}, intro: false, tip: false, ob: null,
+export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, writes: [], name: '', photo: '', space: '', spaceIcon: '', dates: 'auto', textSize: 'm', start: 'home', last: '', accent: '', uses: [], graph: {}, intro: false, tip: false, ob: null,
   kind: 'fiction', goal: 60000, count: true, spell: true, font: '', width: 'm', lead: 'm', author: '', paper: 'a4', onlyDone: false, remind: true, backedUp: '', since: '', keep: true, install: '', syncAsked: false };
 export const events = { failed: () => {}, saved: () => {} };
 // Making a date writer is slow, so each one is made once. A phone can change its time zone while the app is in the background.

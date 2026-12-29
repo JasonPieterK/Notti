@@ -30,7 +30,7 @@ try {
     assert.equal(await p.locator('.masc').count(), 0);
   });
   await step('introduction and Home builds itself', async () => {
-    await tap('Get started'); await p.locator('.nm').fill('Mia'); await tap('Continue'); await p.locator('.intro [data-id=book]').click(); await p.locator('.bt').fill('Salt'); await tap('Continue'); await tap('Create book');
+    await tap('Get started'); await p.locator('.nm').fill('Mia'); await tap('Continue'); for (const id of ['book', 'todo', 'system', 'home']) { await p.locator(`.pick[data-id=${id}]`).click(); await tap('Continue'); } await p.locator('.bt').fill('Salt'); await tap('Continue'); await tap('Create book');
     await p.locator('.rdy').waitFor(); await p.waitForTimeout(550); await shot('m4-born-half'); await p.waitForTimeout(1300); await shot('m5-born');
     assert.equal(await p.evaluate(() => [...document.querySelectorAll('.home [data-key]')].filter(x => x.offsetWidth && getComputedStyle(x).opacity !== '1').length), 0);
   });

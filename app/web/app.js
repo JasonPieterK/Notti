@@ -137,6 +137,13 @@ $('#app').addEventListener('click', e => {
 const actions = {
   back, home: () => go('#/'), gallery: () => go('#/templates'), inbox: () => go('#/inbox'), search: () => go('#/search'),
   side: () => slideSide(),
+  quick: async b => {
+    const k = b.dataset.id;
+    if (k === 'today') return today();
+    if (k === 'note') return create();
+    if (k === 'todo') return create({ blocks: [{ t: 'todo', h: '' }] });
+    go('#/n/' + (await makePage(TEMPLATE_FOR[k])).id);
+  },
   new: () => create(), shelf: () => go('#/books'), settings: () => go('#/settings'),
   cloud: () => { prefs.syncAsked = true; st.savePrefs(); go('#/settings/you'); },
   book: () => newBook(b => go('#/n/' + b.id)),
@@ -209,14 +216,19 @@ const TONES = Object.values(GROUPS);
 const tone = id => TONES[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length]; // a page keeps its colour
 const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}" data-key="${n.id}"><span class="cv" data-tone="${tone(n.id)}">${n.cover ? art(n.cover) : ''}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
 
+// Three ways to start, from what the person said they write.
+const QUICK = { note: 'note-pencil', todo: 'check-circle', today: 'calendar-blank', ideas: 'lightbulb', journal: 'moon', meeting: 'chat-circle', study: 'graduation-cap' };
+const TEMPLATE_FOR = { ideas: 'idea', journal: 'journal', meeting: 'meeting', study: 'class' };
+const quickRow = () => `<div class="quick">${[...new Set([...(prefs.writes || []).filter(k => QUICK[k]), 'note', 'todo', 'today'])].slice(0, 3).map(k => `<button data-a="quick" data-id="${k}">${ic(QUICK[k], 22)}<span>${t('quick.' + k)}</span></button>`).join('')}</div>`;
+
 function homeScreen() {
   const recents = listed().sort((a, b) => b.updated - a.updated).slice(0, 10);
   if (!prefs.since) { prefs.since = localDay(); st.savePrefs(); }
   const late = prefs.remind && recents.length && daysBetween(prefs.backedUp || prefs.since, localDay()) >= 7;
   const nudge = late ? `<a class="row nudge" data-key="nudge" href="#/settings/files">${ic('download-simple', 20)}<span>${t('s.nudge')}</span>${ic('caret-right', 15)}</a>` : '';
   const cloud = !prefs.syncAsked && sync.ready && !sync.status.user && books().length ? `<a class="row nudge" data-key="cloud" data-a="cloud" href="#/settings/you">${ic('upload-simple', 20)}<span>${t('s.cloud')}</span>${ic('caret-right', 15)}</a>` : '';
-  const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1>`;
-  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${hello}${nudge}${cloud}${wideScreen.matches && books().length ? section('books', shelf()) : ''}${listed().length > 6 ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}`);
+  const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1><p class="hdate">${esc(new Intl.DateTimeFormat(lang.now, { weekday: 'long', day: 'numeric', month: 'long' }).format())}</p>${quickRow()}`;
+  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${hello}${nudge}${cloud}${wideScreen.matches && books().length ? section('books', shelf()) : ''}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}`);
   st.showFiles(html);
   // Home stays in memory: coming back changes only the rows that are different.
   if (wideScreen.matches) { app.innerHTML = shell(''); $('main').append(html); }

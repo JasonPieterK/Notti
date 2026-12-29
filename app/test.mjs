@@ -46,7 +46,8 @@ try {
     await say('Indonesia'); await p.getByText('Catat sekarang.').waitFor(); await say('English');
 await tap('Get started');
     await p.locator('.nm').fill('Mia <b>'); await shot('02-name'); await tap('Continue');
-    await p.locator('.intro [data-id=book]').click(); await p.locator('.bt').fill('The Salt <Road>'); await p.locator('.intro [data-id=nonfiction]').click(); await p.locator('.intro [data-id=fiction]').click(); await shot('02-book'); await tap('Continue');
+    for (const id of ['book', 'todo', 'system', 'home']) { assert.ok(await p.locator('.ft .cta').isDisabled()); await p.locator(`.pick[data-id=${id}]`).click(); await tap('Continue'); }
+    await p.locator('.bt').fill('The Salt <Road>'); await p.locator('.intro [data-id=nonfiction]').click(); await p.locator('.intro [data-id=fiction]').click(); await shot('02-book'); await tap('Continue');
     await p.getByRole('slider', { name: 'Length goal' }).fill('90000'); await p.locator('.len output', { hasText: '90,000 words' }).waitFor(); await p.goBack(); await p.getByText('What are you writing?').waitFor(); assert.equal(await p.locator('.bt').inputValue(), 'The Salt <Road>');
     await tap('Continue'); await p.reload(); await p.getByText('How long will it be?').waitFor(); await shot('02-length'); // a closed app keeps the answers
     await tap('Create book'); await p.locator('.hi', { hasText: 'Mia <b>' }).waitFor();
@@ -148,7 +149,7 @@ await tap('Get started');
   });
   await step('search and backlinks', async () => {
     await home(); await p.locator('.dock .find').click();
-    await p.getByText('Today', { exact: true }).waitFor(); await p.keyboard.type('find my note about tokio'); await p.locator('.hits').getByText('Japan plan').waitFor(); await shot('11-search');
+    await p.getByRole('heading', { name: 'Today' }).waitFor(); await p.keyboard.type('find my note about tokio'); await p.locator('.hits').getByText('Japan plan').waitFor(); await shot('11-search');
     await p.locator('.sf input').fill('eggs'); await p.locator('.hits a b', { hasText: 'Eggs and' }).click();
     await tap('1 note links here'); await p.locator('.sheet .row').click();
     assert.equal(await p.locator('.title').inputValue(), 'Japan plan');
