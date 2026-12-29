@@ -45,21 +45,9 @@ const paceLine = (b, words) => {
 export async function makeBook({ title, type, goal }) {
   const at = Date.now();
   const book = st.newNote({ title: title.trim() || t('bk.untitled'), icon: 'book-open', book: { type, goal } });
-  const fiction = type === 'fiction';
-  const page = async (icon, key, heads) => {
-    const n = st.newNote({ parent: book.id, title: t(key), icon, blocks: heads.flatMap(h => [{ t: 'h2', h: esc(t(h)) }, { t: 'text', h: '' }]) });
-    await st.saveNote(n);
-    return { t: 'page', n: n.id };
-  };
-  const helpers = fiction
-    ? [await page('user', 'bk.people', ['bk.who', 'bk.wants']), await page('map-trifold', 'bk.world', ['bk.places', 'bk.notes'])]
-    : [await page('target', 'bk.reader', ['bk.forWhom', 'bk.promise']), await page('magnifying-glass', 'bk.research', ['bk.sources', 'bk.notes'])];
-  book.blocks = [{ t: 'callout', h: esc(t(fiction ? 'bk.premise' : 'bk.idea')) }, ...helpers];
-  book.book[fiction ? 'people' : 'reader'] = helpers[0].n;
-  if (fiction) book.book.places = helpers[1].n;
+  book.blocks = [{ t: 'text', h: '' }];
   await st.saveNote(book);
-  const names = fiction ? [1, 2, 3].map(i => t('bk.chapterN', { n: i })) : [t('bk.intro'), t('bk.chapterN', { n: 1 }), t('bk.end')];
-  for (const [i, name] of names.entries()) await st.saveNote(st.newNote({ parent: book.id, title: name, ch: { s: 'idea', sum: '', o: i }, created: at + i }));
+  await st.saveNote(st.newNote({ parent: book.id, title: t('bk.chapterN', { n: 1 }), ch: { s: 'idea', sum: '', o: 0 }, created: at + 1 }));
   if (!prefs.open.includes(book.id)) prefs.open.push(book.id);
   await st.savePrefs();
   return book;

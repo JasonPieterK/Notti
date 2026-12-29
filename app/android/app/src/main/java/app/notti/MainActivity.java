@@ -34,6 +34,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -70,7 +71,7 @@ public class MainActivity extends Activity {
         PackageInfo p = WebView.getCurrentWebViewPackage();
         if (p == null || p.versionName == null) return;
         String major = p.versionName.split("\\.")[0];
-        if (major.matches("\\d+") && Integer.parseInt(major) < 103) {
+        if (major.matches("\\d+") && Integer.parseInt(major) < 69) {
             new AlertDialog.Builder(this).setMessage(R.string.old_webview).setPositiveButton(android.R.string.ok, null).show();
         }
     }
@@ -137,6 +138,23 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private static int version() {
+        PackageInfo p = WebView.getCurrentWebViewPackage();
+        if (p == null || p.versionName == null) return Integer.MAX_VALUE;
+        String major = p.versionName.split("\\.")[0];
+        return major.matches("\\d+") ? Integer.parseInt(major) : Integer.MAX_VALUE;
+    }
+
+    /** Before WebView 97 the search core (WebAssembly) only runs with the wider 'unsafe-eval' rule. Newer phones keep the narrow one. */
+    private InputStream oldPage(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (in) {
+            copy(in, out);
+        }
+        String page = new String(out.toByteArray(), StandardCharsets.UTF_8).replace("'wasm-unsafe-eval'", "'unsafe-eval'");
+        return new ByteArrayInputStream(page.getBytes(StandardCharsets.UTF_8));
+    }
+
     private class Pages extends WebViewClient {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -145,6 +163,7 @@ public class MainActivity extends Activity {
             String path = String.valueOf(u.getPath()).substring(1);
             try {
                 InputStream in = getAssets().open(path);
+                if (path.equals("index.html") && version() < 97) in = oldPage(in);
                 return new WebResourceResponse(TYPES.get(path.substring(path.lastIndexOf('.') + 1)), "utf-8", in);
             } catch (IOException e) {
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);

@@ -1,0 +1,1 @@
+{ "private": true, "type": "module", "description": "Tools to build the Android copy of the app", "devDependencies": { "esbuild": "0.28.2" } }

@@ -192,16 +192,18 @@ pub unsafe extern "C" fn remove(ptr: *mut u8, len: usize) {
     INDEX.with_borrow_mut(|i| i.remove(&id));
 }
 
-/// Returns `length << 32 | pointer` of a JSON list. JavaScript frees it with `release`.
+/// Returns a JSON list after its length (4 bytes). JavaScript frees both with `release`.
+/// One 32-bit value goes back: old WebViews cannot take a 64-bit one.
 /// # Safety
 /// See `take`.
 #[no_mangle]
-pub unsafe extern "C" fn search(ptr: *mut u8, len: usize) -> u64 {
+pub unsafe extern "C" fn search(ptr: *mut u8, len: usize) -> *mut u8 {
     let text = take(ptr, len);
     let hits = INDEX.with_borrow(|i| i.search(&text));
-    let out = serde_json::to_vec(&hits).unwrap_or_default().into_boxed_slice();
-    let size = out.len() as u64;
-    size << 32 | Box::into_raw(out) as *mut u8 as usize as u64
+    let json = serde_json::to_vec(&hits).unwrap_or_default();
+    let mut out = (json.len() as u32).to_le_bytes().to_vec();
+    out.extend(json);
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
 }
 
 /// # Safety

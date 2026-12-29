@@ -46,7 +46,7 @@ export function go(hash, replace) {
 }
 /** Draws the new screen and moves it in: from the right when it is deeper, from the left when it is back. */
 let last = null, seen = 0, shownAt = '';
-const isTab = p => !p || p === 'inbox';
+const isTab = p => !p || p === 'inbox' || p === 'books';
 function travel(dir) {
   const page = route()[0] || '', same = isTab(page) && isTab(last);
   if (!prefs.intro || location.hash === shownAt) return render(); // the same place does not move
@@ -67,6 +67,7 @@ function render() {
   // The same screen again: rows slide to their new place.
   const again = last === route()[0] && last !== null, root = homeMain.on ? homeMain : app, before = again ? marks(root) : new Map;
   draw();
+  rail();
   if (again) glide(root, before);
   last = prefs.intro ? route()[0] || '' : null;
   seen = depth();
@@ -88,6 +89,7 @@ function draw() {
   if (page === 'graph') return graphScreen(st.live(id) ? id : '', route()[2] === 'all');
   if (page === 'templates') return templatesScreen();
   if (page === 'inbox') return inboxScreen();
+  if (page === 'books') return booksScreen();
   homeScreen();
 }
 const wideScreen = matchMedia('(min-width:900px)');
@@ -95,6 +97,20 @@ const btn = (a, icon, label, c = '', size = 22, extra = '') => `<button class="$
 // Phones do not show the side list, so they do not build it.
 const side = () => wideScreen.matches ? `${tabs()}<button class="row" data-a="search">${ic('magnifying-glass', 20)}<span>${t('search')}</span></button><button class="row" data-a="new">${ic('note-pencil', 20)}<span>${t('new')}</span></button>${sections()}` : '';
 const shell = main => `<div class="shell"><aside>${side()}</aside><main>${main}</main></div>`;
+
+// Phones have a slim column of places that never closes. Wide screens have the full list.
+function rail() {
+  const box = $('#rail'), here = route()[0] || '';
+  box.hidden = !prefs.intro;
+  document.body.classList.toggle('railed', !!prefs.intro);
+  if (!prefs.intro) return;
+  const item = (a, i, label, on) => btn(a, i, t(label), 'rl', 23, on ? 'aria-current="page"' : '');
+  box.innerHTML = item('new', 'note-pencil', 'new') + item('search', 'magnifying-glass', 'search', here === 'search') + item('home', 'house', 'pages', !here)
+    + item('shelf', 'book-open', 'books', here === 'books') + item('inbox', 'tray', 'inbox', here === 'inbox') + item('settings', 'gear-six', 'settings', here === 'settings');
+}
+$('#rail').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) actions[b.dataset.a](b); });
+$('#rail').addEventListener('contextmenu', e => { if (e.target.closest('[data-a=new]')) { e.preventDefault(); newMenu(); } });
+const newMenu = () => layer(`<h1>${t('new')}</h1>${group(row('page', 'note-pencil', t('new')) + row('book', 'book-open', t('bk.new')))}`, { act: { page: () => shut(() => create()), book: () => shut(() => actions.book()) } });
 
 // One click handler for the page. A button names its action in data-a.
 $('#app').addEventListener('click', e => {
@@ -105,7 +121,7 @@ $('#app').addEventListener('click', e => {
 });
 const actions = {
   back, home: () => go('#/'), gallery: () => go('#/templates'), inbox: () => go('#/inbox'), search: () => go('#/search'),
-  new: () => create(),
+  new: () => create(), shelf: () => go('#/books'), settings: () => go('#/settings'),
   cloud: () => { prefs.syncAsked = true; st.savePrefs(); go('#/settings/you'); },
   book: () => newBook(b => go('#/n/' + b.id)),
   space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('book', 'book-open', t('bk.new'))}${row('graph', 'graph', t('graph'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
@@ -115,7 +131,6 @@ const actions = {
   toggle: b => { flip(prefs.open, b.dataset.id); render(); },
   sub: b => create({ parent: b.dataset.id }),
   pageMenu: b => noteMenu(notes.get(b.dataset.id)),
-  tip: () => { prefs.tip = false; st.savePrefs(); $('.hint')?.remove(); },
 };
 function flip(list, x) { const i = list.indexOf(x); if (i < 0) list.push(x); else list.splice(i, 1); st.savePrefs(); }
 function today() {
@@ -177,19 +192,15 @@ function sections() {
 const TONES = Object.values(GROUPS);
 const tone = id => TONES[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length]; // a page keeps its colour
 const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}" data-key="${n.id}"><span class="cv" data-tone="${tone(n.id)}">${n.cover ? art(n.cover) : ''}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
-const dock = () => `<div class="dock"><button class="find" data-a="search">${ic('magnifying-glass', 22)}<span>${t('search')}</span></button>${btn('new', 'note-pencil', t('new'), 'make', 25)}</div>`;
 
-let tipTime = 0; // the tip leaves by itself, so it does not stay over a page
 function homeScreen() {
   const recents = listed().sort((a, b) => b.updated - a.updated).slice(0, 10);
-  if (prefs.tip && recents.length) tipTime ||= setTimeout(() => { tipTime = 0; prefs.tip = false; st.savePrefs(); $('.hint')?.remove(); }, 6000);
   if (!prefs.since) { prefs.since = localDay(); st.savePrefs(); }
   const late = prefs.remind && recents.length && daysBetween(prefs.backedUp || prefs.since, localDay()) >= 7;
   const nudge = late ? `<a class="row nudge" data-key="nudge" href="#/settings/files">${ic('download-simple', 20)}<span>${t('s.nudge')}</span>${ic('caret-right', 15)}</a>` : '';
   const cloud = !prefs.syncAsked && sync.ready && !sync.status.user && books().length ? `<a class="row nudge" data-key="cloud" data-a="cloud" href="#/settings/you">${ic('upload-simple', 20)}<span>${t('s.cloud')}</span>${ic('caret-right', 15)}</a>` : '';
-  const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1>`, empty = `<div class="calm first"><h1>${t('e.title')}</h1><p>${t('e.sub')}</p><button class="lnk" data-a="gallery">${t('templates')}</button></div><div class="peek_">${mascot('look', 150, 'peek')}</div>`;
-  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${nudge}${cloud}${books().length ? section('books', shelf()) : ''}${!recents.length ? empty : listed().length > 6 ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
-${prefs.tip && recents.length ? `<div class="hint"><span>${t('hint')}</span>${btn('tip', 'x', t('closeTip'), '', 14)}</div>` : ''}`);
+  const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1>`, empty = `<div class="first"><button class="cta" data-a="new">${t('new')}</button></div>`;
+  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${hello}${nudge}${cloud}${wideScreen.matches && books().length ? section('books', shelf()) : ''}${!recents.length ? empty : listed().length > 6 ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}<div class="phone">${recents.length ? sections() : ''}</div></div>`);
   st.showFiles(html);
   // Home stays in memory: coming back changes only the rows that are different.
   if (wideScreen.matches) { app.innerHTML = shell(''); $('main').append(html); }
@@ -206,14 +217,14 @@ ${prefs.tip && recents.length ? `<div class="hint"><span>${t('hint')}</span>${bt
   leave = () => { homeScroll = box.scrollTop; };
 }
 function inboxScreen() {
-  app.innerHTML = shell(`<div class="scroll home"><div class="phone">${tabs()}</div><div class="calm">${ic('check', 44)}<h1>${t('in.u')}</h1><p>${t('in.s')}</p></div></div>${dock()}`);
+  app.innerHTML = shell(`<div class="scroll home"><div class="phone">${tabs()}</div><div class="calm">${ic('check', 44)}<h1>${t('in.u')}</h1><p>${t('in.s')}</p></div></div>`);
+}
+function booksScreen() {
+  app.innerHTML = shell(`<div class="scroll home"><h1 class="hi">${t('books')}</h1>${books().length ? shelf() : ''}<div class="first"><button class="cta" data-a="book">${t('bk.new')}</button></div></div>`);
+  st.showFiles($('main'));
 }
 // A long press on a page opens its menu.
 $('#app').addEventListener('contextmenu', e => {
-  if (e.target.closest('.dock .make')) {
-    e.preventDefault();
-    return layer(`<h1>${t('new')}</h1>${group(row('page', 'note-pencil', t('new')) + row('book', 'book-open', t('bk.new')))}`, { act: { page: () => shut(() => create()), book: () => shut(() => actions.book()) } });
-  }
   const c = e.target.closest('.rc[data-id],.tr[data-key]');
   if (c) { e.preventDefault(); noteMenu(notes.get(c.dataset.id || c.dataset.key)); }
 });
@@ -237,7 +248,7 @@ function noteScreen(n) {
   const touch = () => { n.updated = Date.now(); n.starter = false; dirty = true; clearTimeout(timer); timer = setTimeout(save, 300); extra(); };
   function extra() {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
-    const top = parent && st.parentOf(parent), who = top?.book && [top.book.people, top.book.places].includes(parent.id) ? links.filter(x => x.ch) : [];
+    const top = parent && st.parentOf(parent), who = !n.ch && (parent?.book || top?.book && [top.book.people, top.book.places].includes(parent.id)) ? links.filter(x => x.ch) : [];
     $('.wc').textContent = prefs.count && !isDb ? count('words', (st.plain(n).match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu) || []).length) : '';
     $('.inch').innerHTML = who.length ? `<h2>${t('bk.in')}</h2>${who.map(x => `<a class="row" href="#/n/${x.id}">${ic('file-text', 20)}<span>${esc(titleOf(x))}</span></a>`).join('')}` : '';
     $('.crumb').innerHTML = `<b>${esc(titleOf(n))}</b><small>${parent ? esc(titleOf(parent)) : ic('lock-simple', 13) + t('private')}</small>`;
@@ -714,7 +725,7 @@ function welcome() {
   const show = () => {
     render();
     const box = $('.home');
-    if (!box) return; // the person is already on another screen
+    if (!box || !listed().length) return; // another screen already, or a blank start: nothing to announce
     $('.hi')?.insertAdjacentHTML('beforebegin', `<div class="born">${mascot('happy', 72)}</div>`);
     $('.hi')?.insertAdjacentHTML('afterend', `<p class="rdy">${t('ready')}</p>`);
     const m = $('.born .masc');
@@ -768,7 +779,8 @@ async function splash(fresh) {
 
 // ---- Start
 st.events.failed = () => toast(t('noSave'));
-try {
+// In a function: older WebViews cannot wait at the top of a file.
+(async () => { try {
   setLang(navigator.language.slice(0, 2));
   await Promise.all([st.load(), loadIcons()]);
   if (prefs.lang) setLang(prefs.lang);
@@ -787,6 +799,6 @@ try {
   console.error(e);
   $('#splash')?.remove();
   app.innerHTML = `<p class="none">${t('failed')}</p>`;
-}
+} })();
 // The first date text of a session loads the date data of the phone (slow), so it is done while nothing happens.
 (window.requestIdleCallback || setTimeout)(() => { st.dateText(Date.now(), lang.now, true); }, { timeout: 3000 });

@@ -48,8 +48,8 @@ const PARTS = {
     await open('n/long'); await measure('Page: scroll', () => swipe(0, -400)); await measure('Page: menu', () => text('.nav button', 'More')); await measure('Page: menu closes', () => p.evaluate(() => history.back()));
     await p.locator('.body .b').nth(3).click(); await measure('Page: typing', () => p.keyboard.type('some words to test the speed', { delay: 40 }), 200);
     await measure('Page: tick a to-do', async () => { const b = await p.locator('.b[data-t=todo]').nth(1).boundingBox(); await p.touchscreen.tap(b.x + 11, b.y + 14); });
-    await open(''); await measure('New page', () => click('.dock .make')); await open(''); await measure('Workspace menu', () => click('.phone .space'));
-    await open('inbox'); await measure('Inbox to Home', () => click('.phone [data-a=home]'));
+    await open(''); await measure('New page', () => click('#rail [data-a=new]')); await open(''); await measure('Workspace menu', () => click('.phone .space'));
+    await open('inbox'); await measure('Inbox to Home', () => click('#rail [data-a=home]'));
   },
   2: async () => {
     await open('n/db'); await measure('Database: scroll', () => swipe(0, -400)); await measure('Database: scroll sideways', () => swipe(-250, 0, [320, 500]));
@@ -80,7 +80,7 @@ const PARTS = {
     await p.evaluate(async () => { const st = await import('./store.js'); st.prefs.intro = false; st.prefs.ob = null; await st.savePrefs(); });
     await p.goto('about:blank'); await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .look').waitFor({ state: 'attached' }); await measure('Splash', async () => {}, 900);
     await p.locator('#splash').waitFor({ state: 'detached' }); await measure('Welcome', () => p.mouse.move(20, 700), 900); await measure('Introduction: next', () => text('button', 'Get started')); await p.locator('.nm').fill('Mia'); await measure('Introduction: book', () => text('button', 'Continue'));
-    await p.locator('.bt').fill('Salt'); await measure('Introduction: length', () => text('button', 'Continue'));
+    await p.locator('.intro [data-id=book]').click(); await p.locator('.bt').fill('Salt'); await measure('Introduction: length', () => text('button', 'Continue'));
     await measure('Home builds itself', () => text('button', 'Create book'), 1800);
   },
 };

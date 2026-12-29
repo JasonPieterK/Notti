@@ -7,8 +7,8 @@ android {
         applicationId 'app.notti'
         minSdk 26
         targetSdk 36
-        versionCode 20
-        versionName '0.20.0'
+        versionCode 22
+        versionName '0.22.0'
     }
     signingConfigs {
         // Test key only. It is public, so a store build must use another key.
@@ -23,6 +23,10 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
         }
     }
-    sourceSets { main { assets.srcDirs = ['../../web'] } }
+    sourceSets { main { assets.srcDirs = ['build/web'] } } // made from ../../web by build-web.mjs
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
+
+// The copy of the app for the APK, readable by old WebViews. Needs Node and `npm install` in app/.
+def webCopy = tasks.register('webCopy', Exec) { workingDir '../..'; commandLine 'node', 'build-web.mjs' }
+tasks.named('preBuild') { dependsOn webCopy }
