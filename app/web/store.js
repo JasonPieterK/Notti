@@ -51,7 +51,8 @@ export async function load() {
   core = (await WebAssembly.instantiate(await (await fetch('core.wasm')).arrayBuffer())).instance.exports;
   Object.assign(prefs, await req(db.transaction('kv').objectStore('kv').get('prefs')));
   for (const n of await req(db.transaction('notes').objectStore('notes').getAll())) notes.set(n.id, n);
-  notes.forEach(index);
+  notes.forEach(n => unread.add(n.id));
+  setTimeout(indexSome, 300);
   await foldersToPages(prefs.folders);
   dropUnusedFiles();
 }
@@ -133,11 +134,20 @@ function call(fn, text) {
   new Uint8Array(core.memory.buffer, p, b.length).set(b);
   return core[fn](p, b.length);
 }
+const unread = new Set; // pages not in the search index yet: they go in after the first screen
+function indexSome() {
+  const end = performance.now() + 12;
+  for (const id of unread) { if (notes.has(id)) index(notes.get(id)); else unread.delete(id); if (performance.now() > end) break; }
+  if (unread.size) setTimeout(indexSome, 20);
+}
 function index(n) {
+  unread.delete(n.id);
   if (n.deleted || n.tpl) call('remove', n.id); // templates are not pages you search
   else call('put', JSON.stringify({ id: n.id, title: n.title, tags: tagsOf(n).join(' '), body: `${plain(n)}\n${values(n).join(' ')}` }));
 }
 export function search(q) {
+  for (const id of unread) if (notes.has(id)) index(notes.get(id)); // a search needs every page
+  unread.clear();
   const p = call('search', q) >>> 0, len = new DataView(core.memory.buffer).getUint32(p, true);
   const out = JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer, p + 4, len)));
   core.release(p, len + 4);
@@ -146,7 +156,7 @@ export function search(q) {
 
 // ---- Reading a note
 const box = document.createElement('template');
-export const textOf = html => { box.innerHTML = html || ''; return box.content.textContent; };
+export const textOf = html => { if (!/[<&]/.test(html || '')) return html || ''; box.innerHTML = html || ''; return box.content.textContent; };
 const words = {
   table: b => b.r.map(r => r.map(textOf).join(' ')).join('\n'),
   code: b => b.s, eq: b => b.s, photo: b => b.cap, video: b => b.cap, file: b => b.name, web: b => `${b.cap || ''} ${b.u}`,
@@ -189,7 +199,7 @@ export function asText(n) {
   return [n.title, '', ...n.blocks.map((b, i) => '  '.repeat(b.i || 0) + line(b, nums[i]))].join('\n').trim();
 }
 export const titleOf = n => n ? n.title.trim() || plain(n).split('\n')[0].slice(0, 80) || t('untitled') : t('untitled');
-export const tagsOf = n => [...new Set([...plain({ blocks: n.blocks.filter(b => !['code', 'eq', 'web', 'file'].includes(b.t)) }).matchAll(/(?:^|\s)#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu)].map(m => m[1].toLowerCase()))];
+export const tagsOf = n => [...new Set([...plain({ blocks: n.blocks.filter(b => !['code', 'eq', 'web', 'file'].includes(b.t) && (b.t === 'table' || (b.h || b.cap || '').includes('#'))) }).matchAll(/(?:^|\s)#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu)].map(m => m[1].toLowerCase()))];
 export const alive = () => [...notes.values()].filter(n => !n.deleted && !n.tpl);
 export const live = id => { const n = notes.get(id); return n && !n.deleted ? n : null; };
 /** The page this page is inside. A loop from a bad backup counts as no parent, so no page gets lost. */
@@ -301,6 +311,7 @@ export async function usage() {
 // ---- Safe text: only these tags can get into a note, from paste, a backup or the editor.
 const KEEP = { B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', S: 's', STRIKE: 's', DEL: 's', MARK: 'mark' };
 export function clean(html) {
+  if (!/[<>&"\u200b\r\0]/.test(html)) return html; // plain words: nothing to filter, and reading them as a page is slow
   const walk = node => [...node.childNodes].map(c => {
     if (c.nodeType === 3) return esc(c.data).replace(/&#39;/g, "'").replace(/\u200b/g, '');
     if (c.nodeType !== 1 || /^(SCRIPT|STYLE)$/.test(c.tagName)) return '';

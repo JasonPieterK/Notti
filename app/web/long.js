@@ -27,7 +27,8 @@ export function follow(box, lists, grown = () => {}, again = false) {
       const list = lists[target.dataset.rest];
       if (!list.real) { // the first time: the true height of a row in place of the guess
         let first = target;
-        for (let i = 0; i < list.at; i++) first = first.previousElementSibling;
+        for (let i = 0; i < list.at && first.previousElementSibling; i++) first = first.previousElementSibling;
+        if (!target.previousElementSibling) continue; // the list was redrawn meanwhile
         list.real = true;
         list.height = (target.previousElementSibling.getBoundingClientRect().bottom - first.getBoundingClientRect().top) / list.at || list.height;
         if (list.key) heights.set(list.key, list.height);

@@ -274,9 +274,9 @@ function noteScreen(n) {
   const title = $('.title');
   title.onblur = () => { title.scrollTop = 0; };
   const size = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
-  let timer, dirty = false;
+  let timer, later, dirty = false;
   const save = () => { clearTimeout(timer); if (dirty) { dirty = false; st.saveNote(n).catch(() => { dirty = true; }); } };
-  const touch = () => { n.updated = Date.now(); n.starter = false; dirty = true; clearTimeout(timer); timer = setTimeout(save, 300); extra(); };
+  const touch = () => { n.updated = Date.now(); n.starter = false; dirty = true; clearTimeout(timer); timer = setTimeout(save, 300); if (n.blocks.length < 500) return extra(); clearTimeout(later); later = setTimeout(extra, 1000); }; // counting a giant page at each letter is slow
   function extra() {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
     const top = parent && st.parentOf(parent), who = !n.ch && (parent?.book || top?.book && [top.book.people, top.book.places].includes(parent.id)) ? links.filter(x => x.ch) : [];
