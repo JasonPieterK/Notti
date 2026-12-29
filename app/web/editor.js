@@ -25,6 +25,7 @@ function firstScreen(list, note) {
   let room = innerHeight - 60 - (note.cover ? 140 : 0) - (note.icon ? 70 : 0);
   return Math.max(6, list.findIndex(b => (room -= 28 + 22 * Math.floor((b.h || '').length / 60)) < 0));
 }
+const GIANT = 500; // more lines than this: only those near the screen are laid out
 const MAX_FILE = 50e6; // shortcut: a backup holds every file as text, so keep files small; raise with a zip backup
 
 let katex;
@@ -107,9 +108,12 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
   const blocks = () => { fill(); return [...root.children].map(read).filter(Boolean); };
   let past = [], future = [], shown = '', last = null, busy = false, pop = null;
 
+  const add_ = els => { const f = document.createDocumentFragment(); for (const el of els) f.appendChild(el); root.appendChild(f); };
   function show(list) {
     rest = null;
-    root.replaceChildren(...list.map(make));
+    root.classList.toggle('giant', list.length > GIANT || rest?.length > GIANT);
+    root.textContent = '';
+    add_(list.map(make)); // one by one: a spread of 200,000 lines overflows the stack
     tidy();
     showFiles(root);
   }
@@ -119,6 +123,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     const first = firstScreen(list, note);
     const from = quiet() || list.length <= first + 8 || list.some(b => b.t === 'toc' || b.c) ? list.length : first;
     show(list.slice(0, from));
+    root.classList.toggle('giant', list.length > GIANT);
     if (from === list.length) { asRead = [...root.children].map(read).filter(Boolean); return ready(); }
     while (root.children.length > from) root.lastElementChild.remove(); // the empty line that ends each page
     asRead = [...root.children].map(read);
@@ -127,12 +132,12 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
   }
   function grow(n) {
     const more = rest.splice(0, n).map(make);
-    root.append(...more);
-    asRead.push(...more.map(read));
+    add_(more);
+    for (const el of more) asRead.push(read(el));
   }
   function some() {
     if (!rest || !root.isConnected) return;
-    grow(8);
+    grow(root.classList.contains('giant') ? 100 : 8);
     if (rest.length) setTimeout(some, 24); else fill();
   }
   /** Every line now. */
@@ -661,7 +666,9 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
       last = b;
       return insert(made, true);
     }
-    tidy(); typed(); soon();
+    // In a giant page, a letter in a plain line changes nothing else, so do not walk every line again.
+    if (!(root.classList.contains('giant') && e.inputType === 'insertText' && b?.dataset.t === 'text' && b !== root.lastElementChild)) tidy();
+    typed(); soon();
   });
   root.addEventListener('paste', e => {
     if (e.target.tagName === 'INPUT') return;
@@ -673,7 +680,9 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     const el = block();
     if (lines.length > 1 && el) {
       const more = lines.slice(1).map(h => make({ t: isText(el) && !HEADS.includes(el.dataset.t) ? el.dataset.t : 'text', h: esc(h), i: lvl(el) }));
-      el.after(...more);
+      const bunch = document.createDocumentFragment();
+      for (const x of more) bunch.appendChild(x);
+      el.after(bunch);
       caret(more.at(-1), true);
       more.at(-1).scrollIntoView({ block: 'nearest' });
     }

@@ -342,3 +342,5 @@ body.shut .top,body.shut .sr h1,body.shut .home>.hi:first-child,body.shut .setti
 .note .title:not(:focus){max-height:4.6em}
 .home .hi .who{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .note .meta a{max-width:100%;overflow-wrap:anywhere}
+/* A giant page lays out only the plain lines near the screen. Old WebViews ignore this. */
+.body.giant>.b[data-t=text]{content-visibility:auto;contain-intrinsic-size:auto 28px}
