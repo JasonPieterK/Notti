@@ -24,17 +24,14 @@ const ghosts = () => p.locator('.ghost').count();
 const moving = sel => p.evaluate(s => { const b = document.querySelector(s); b.click(); return { all: document.getAnimations().filter(a => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation)).length, ghosts: document.querySelectorAll('.ghost').length }; }, sel);
 const step = async (name, f) => { try { await f(); console.log('ok  ', name); } catch (e) { await shot('FAIL-motion'); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
 try {
-  await step('splash: awake, then walks to Welcome', async () => {
-    await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .look').waitFor({ state: 'attached' }); await p.waitForTimeout(550); await shot('m1-splash');
+  await step('splash: a still logo, no mascot', async () => {
+    await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .eyes').waitFor({ state: 'attached' }); await p.waitForTimeout(250); await shot('m1-splash');
     await p.locator('#splash').waitFor({ state: 'detached' }); await p.waitForTimeout(300); await shot('m2-welcome');
-    // The eyes follow a finger, and a touch makes it hop.
-    await p.mouse.move(20, 780); await p.waitForTimeout(300);
-    assert.match(await p.locator('.yb .look').getAttribute('style'), /translate\(-\d/);
-    assert.ok((await p.evaluate(() => { const m = document.querySelector('.yb .masc'); m.dispatchEvent(new MouseEvent('click', { bubbles: true })); return m.getAnimations().length; })) > 0);
+    assert.equal(await p.locator('.masc').count(), 0);
   });
   await step('introduction and Home builds itself', async () => {
-    await tap('Get started'); await p.locator('.nm').fill('Mia'); await tap('Continue'); await p.locator('.intro [data-id=book]').click(); await p.locator('.bt').fill('Salt'); await tap('Continue'); await tap('Create book');
-    await p.locator('.born').waitFor(); await p.waitForTimeout(550); await shot('m4-born-half'); await p.waitForTimeout(1300); await shot('m5-born');
+    await tap('Get started'); await p.locator('.nm').fill('Mia'); await tap('Continue'); for (const id of ['book', 'todo', 'system', 'home']) { await p.locator(`.pick[data-id=${id}]`).click(); await tap('Continue'); } await p.locator('.bt').fill('Salt'); await tap('Continue'); await tap('Create book');
+    await p.locator('.rdy').waitFor(); await p.waitForTimeout(550); await shot('m4-born-half'); await p.waitForTimeout(1300); await shot('m5-born');
     assert.equal(await p.evaluate(() => [...document.querySelectorAll('.home [data-key]')].filter(x => x.offsetWidth && getComputedStyle(x).opacity !== '1').length), 0);
   });
   await step('pages slide, both ways', async () => {
@@ -59,7 +56,7 @@ try {
     await pull(260, 160); await p.locator('#layer .sheet').waitFor({ state: 'detached' }); await p.waitForTimeout(300); assert.equal(await ghosts(), 0);
   });
   await step('to-do and toggle', async () => {
-    await p.locator('#rail').getByRole('button', { name: 'New page' }).click(); await p.keyboard.type('List'); await p.keyboard.press('Enter');
+    await p.locator('.dock').getByRole('button', { name: 'New page' }).click(); await p.keyboard.type('List'); await p.keyboard.press('Enter');
     await p.keyboard.type('[] A long to-do that needs more than one line on a phone'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); await p.keyboard.type('> Fold'); await p.keyboard.press('Enter'); await p.keyboard.type('inside'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); await p.keyboard.type('after');
     assert.equal(await p.evaluate(() => document.getAnimations().filter(a => a.effect.target.closest?.('.body')).length), 0, 'typing moves nothing');
     const b = await p.locator('.b[data-t=todo]').boundingBox(); await p.mouse.click(b.x + 11, b.y + 16); await p.waitForTimeout(130); await shot('m8-tick'); assert.ok(await p.locator('.strikes i').count() >= 2);
@@ -69,7 +66,7 @@ try {
     assert.equal(await p.locator('.body .strikes, .body .ticking').count(), 0);
   });
   await step('opens with the splash, a touch skips it', async () => {
-    await p.goto('about:blank'); const at = Date.now(); await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .look').waitFor({ state: 'attached' }); await p.mouse.click(200, 400); await p.waitForTimeout(80); await p.mouse.click(200, 400); await p.locator('.home').waitFor(); await p.locator('#splash').waitFor({ state: 'detached' }); console.log('     open after a skip:', Date.now() - at, 'ms');
+    await p.goto('about:blank'); const at = Date.now(); await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .eyes').waitFor({ state: 'attached' }); await p.mouse.click(200, 400); await p.waitForTimeout(80); await p.mouse.click(200, 400); await p.locator('.home').waitFor(); await p.locator('#splash').waitFor({ state: 'detached' }); console.log('     open after a skip:', Date.now() - at, 'ms');
   });
   assert.deepEqual(problems, []);
   console.log('movement ok');
