@@ -95,7 +95,7 @@ function draw() {
 const wideScreen = matchMedia('(min-width:900px)');
 const btn = (a, icon, label, c = '', size = 22, extra = '') => `<button class="${c}" data-a="${a}" aria-label="${esc(label)}" ${extra}>${ic(icon, size)}</button>`;
 // Phones do not show the side list, so they do not build it.
-const side = () => wideScreen.matches ? `${tabs()}<button class="row" data-a="search">${ic('magnifying-glass', 20)}<span>${t('search')}</span></button><button class="row" data-a="new">${ic('note-pencil', 20)}<span>${t('new')}</span></button>${sections()}${btn('side', 'caret-left', t('side.close'), 'asc', 20)}` : '';
+const side = () => wideScreen.matches ? `${tabs()}<button class="row" data-a="search">${ic('magnifying-glass', 20)}<span>${t('search')}</span></button><button class="row" data-a="new">${ic('note-pencil', 20)}<span>${t('new')}</span></button>${sections()}${btn('side', 'sidebar', t('side.close'), 'asc', 22)}` : '';
 const shell = main => `<div class="shell"><aside>${side()}</aside><main>${main}</main></div>`;
 
 // Phones have a slim column of places that never closes. Wide screens have the full list.
@@ -105,11 +105,10 @@ function rail() {
   document.body.classList.toggle('railed', !!prefs.intro && !prefs.shut);
   document.body.classList.toggle('shut', !!prefs.intro && !!prefs.shut);
   if (!prefs.intro) return;
-  if (prefs.shut) return void (box.innerHTML = btn('side', 'caret-right', t('side.open'), 'rl', 16));
+  if (prefs.shut) return void (box.innerHTML = btn('side', 'sidebar', t('side.open'), 'rl', 23));
   const item = (a, i, label, on) => btn(a, i, t(label), 'rl', 23, on ? 'aria-current="page"' : '');
-  box.innerHTML = item('new', 'note-pencil', 'new') + item('search', 'magnifying-glass', 'search', here === 'search') + item('home', 'house', 'pages', !here)
-    + item('shelf', 'book-open', 'books', here === 'books') + item('inbox', 'tray', 'inbox', here === 'inbox') + item('settings', 'gear-six', 'settings', here === 'settings')
-    + btn('side', 'caret-left', t('side.close'), 'rl end', 20);
+  box.innerHTML = btn('side', 'sidebar', t('side.close'), 'rl', 23) + item('new', 'note-pencil', 'new') + item('search', 'magnifying-glass', 'search', here === 'search') + item('home', 'house', 'pages', !here)
+    + item('shelf', 'book-open', 'books', here === 'books') + item('inbox', 'tray', 'inbox', here === 'inbox') + item('settings', 'gear-six', 'settings', here === 'settings');
 }
 $('#rail').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) actions[b.dataset.a](b); });
 $('#rail').addEventListener('contextmenu', e => { if (e.target.closest('[data-a=new]')) { e.preventDefault(); newMenu(); } });
