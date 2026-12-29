@@ -138,9 +138,9 @@ function index(n) {
   else call('put', JSON.stringify({ id: n.id, title: n.title, tags: tagsOf(n).join(' '), body: `${plain(n)}\n${values(n).join(' ')}` }));
 }
 export function search(q) {
-  const r = BigInt.asUintN(64, call('search', q)), p = Number(r & 0xffffffffn), len = Number(r >> 32n);
-  const out = JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer, p, len)));
-  core.release(p, len);
+  const p = call('search', q) >>> 0, len = new DataView(core.memory.buffer).getUint32(p, true);
+  const out = JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer, p + 4, len)));
+  core.release(p, len + 4);
   return out;
 }
 

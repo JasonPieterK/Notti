@@ -768,7 +768,8 @@ async function splash(fresh) {
 
 // ---- Start
 st.events.failed = () => toast(t('noSave'));
-try {
+// In a function: older WebViews cannot wait at the top of a file.
+(async () => { try {
   setLang(navigator.language.slice(0, 2));
   await Promise.all([st.load(), loadIcons()]);
   if (prefs.lang) setLang(prefs.lang);
@@ -787,6 +788,6 @@ try {
   console.error(e);
   $('#splash')?.remove();
   app.innerHTML = `<p class="none">${t('failed')}</p>`;
-}
+} })();
 // The first date text of a session loads the date data of the phone (slow), so it is done while nothing happens.
 (window.requestIdleCallback || setTimeout)(() => { st.dateText(Date.now(), lang.now, true); }, { timeout: 3000 });
