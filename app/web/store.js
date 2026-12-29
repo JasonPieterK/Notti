@@ -183,7 +183,7 @@ export function asText(n) {
     if (b.t === 'web') return [b.cap, b.u].filter(Boolean).join(' ');
     if (b.t === 'file') return b.name;
     if (b.t === 'photo' || b.t === 'video') return b.cap || '';
-    const mark = { todo: b.done ? '☑ ' : '☐ ', ul: '• ', ol: k + '. ', toggle: '▸ ', callout: (b.e || '💡') + ' ' }[b.t] || '';
+    const mark = { todo: b.done ? '☑ ' : '☐ ', ul: '• ', ol: k + '. ', toggle: '▸ ', callout: '' }[b.t] || '';
     return mark + textOf(b.h);
   };
   return [n.title, '', ...n.blocks.map((b, i) => '  '.repeat(b.i || 0) + line(b, nums[i]))].join('\n').trim();
@@ -259,7 +259,7 @@ export const saveTemplate = n => duplicate(n, n.title, '', new Set(), titleOf(n)
 async function foldersToPages(list) {
   if (!list.length) return;
   for (const f of list) {
-    if (!notes.has(f.id)) await saveNote(newNote({ id: f.id, title: f.name, icon: '📁' }));
+    if (!notes.has(f.id)) await saveNote(newNote({ id: f.id, title: f.name, icon: 'folder' }));
     for (const n of [...notes.values()]) if (n.folder === f.id && !n.parent && n.id !== f.id) {
       await saveNote(Object.assign(n, { folder: '', parent: f.id }));
       if (!n.deleted) await addLink(notes.get(f.id), n.id);
@@ -317,7 +317,7 @@ export function clean(html) {
 // ---- Backup file
 const ID = /^[\w-]{1,64}$/;
 const DATE = /^\d{4}-\d\d-\d\d$/;
-const ICON = /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]{0,10}$/u;
+const ICON = /^[a-z0-9][a-z0-9-]{0,39}$|^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]{0,10}$/u;
 const str = (x, max = 1e5) => typeof x === 'string' ? x.slice(0, max) : '';
 const id = x => ID.test(x) ? x : '';
 const num = x => Number.isFinite(x) ? x : 0;

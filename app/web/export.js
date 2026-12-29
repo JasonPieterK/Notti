@@ -68,7 +68,7 @@ export async function bodyHtml(n) {
   const assets = new Map();
   await collect(filesIn(n), new Set(), assets);
   const url = async id => (assets.has(id) ? dataUrl(assets.get(id).blob) : '');
-  const out = n.whole ? [] : [`<h1>${n.icon ? esc(n.icon) + ' ' : ''}${esc(titleOf(n))}</h1>`];
+  const out = n.whole ? [] : [`<h1>${esc(titleOf(n))}</h1>`];
   if (n.db) out.push(dbHtml(n));
   let num = 0;
   for (const b of n.db ? [] : n.blocks) {
@@ -88,7 +88,7 @@ export async function bodyHtml(n) {
     else if (b.t === 'db') out.push(live(b.n)?.db ? `<h3>${esc(titleOf(live(b.n)))}</h3>${dbHtml(live(b.n))}` : '');
     else if (b.t === 'page') out.push(live(b.n) ? tag('p', esc(titleOf(live(b.n)))) : '');
     else if (b.f) out.push(tag('p', `<a download="${esc(assets.get(b.f)?.name || 'file')}" href="${await url(b.f)}">${esc(b.name || assets.get(b.f)?.name || '')}</a>`));
-    else if (b.h !== undefined) out.push(tag('p', ({ todo: b.done ? '☑ ' : '☐ ', ul: '• ', ol: num + '. ', toggle: '▸ ', callout: (b.e || '💡') + ' ' }[b.t] || '') + b.h));
+    else if (b.h !== undefined) out.push(tag('p', ({ todo: b.done ? '☑ ' : '☐ ', ul: '• ', ol: num + '. ', toggle: '▸ ', callout: '' }[b.t] || '') + b.h));
   }
   return out.join('\n');
 }

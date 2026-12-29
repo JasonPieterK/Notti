@@ -1,4 +1,5 @@
 // Databases on screen: the views, the sheets that change them, and the property list on a row's page.
+import { pic } from './icons.js';
 import { cut, follow } from './long.js';
 import { t, lang } from './i18n.js';
 import * as st from './store.js';
@@ -371,7 +372,7 @@ export function databaseView(box, pageId, { go, inline = false, prefs }) {
     const props = page.db.props.filter(p => !v.hidden.includes(p.id));
     const btn = (d, icon, label, extra = '') => `<button data-d="${d}" aria-label="${esc(label)}" ${extra}>${ic(icon, 20)}</button>`;
     const scroll = [...box.querySelectorAll('.tw,.bv,.tl_')].map(x => x.scrollLeft);
-    const html = parts(`${inline ? `<button class="dbname" data-d="open">${page.icon ? `<i>${esc(page.icon)}</i>` : ic('table', 20)}<span>${esc(titleOf(page))}</span></button>` : ''}
+    const html = parts(`${inline ? `<button class="dbname" data-d="open">${page.icon ? `<i class="emo">${pic(page.icon)}</i>` : ic('table', 20)}<span>${esc(titleOf(page))}</span></button>` : ''}
 <div class="ch vpick">${choice('data-d="views"', VIEW_ICON[v.type], t('bk.view'), { now: v.name, mark: 'go' })}</div>
 <div class="vbar">${btn('filter', 'funnel-simple', t('filter'), `aria-pressed="${!!v.filters.length}"`)}${btn('sort', 'arrows-down-up', t('sort'), `aria-pressed="${!!v.sort.length}"`)}${btn('find', 'magnifying-glass', t('search'), `aria-pressed="${searching}"`)}${btn('menu', 'dots-three', t('viewOptions'))}<span></span><button class="nw" data-d="new">${t('newRow')}</button>${btn('tpl', 'caret-down', t('templates'))}</div>
 ${searching ? `<input class="field vq" type="search" value="${esc(search)}" placeholder="${t('search')}" aria-label="${t('search')}">` : ''}<div class="vbody" data-own></div>`);
@@ -385,7 +386,7 @@ ${searching ? `<input class="field vq" type="search" value="${esc(search)}" plac
     const q = $('.vq', box);
     if (q) q.oninput = () => { search = q.value; body(page, v, ctx, D.shownRows(rowsOf(page), v, ctx, search), props); };
   };
-  const name = r => `${r.icon ? `<i class="emo">${esc(r.icon)}</i>` : ic('file-text', 18)}<span>${esc(titleOf(r))}</span>`;
+  const name = r => `${r.icon ? `<i class="emo">${pic(r.icon)}</i>` : ic('file-text', 18)}<span>${esc(titleOf(r))}</span>`;
   const facts = (page, r, props) => props.map(p => { const x = show(page, r, p); return x && p.type !== 'checkbox' ? `<small>${x}</small>` : p.type === 'checkbox' ? `<small>${show(page, r, p)} ${esc(p.name)}</small>` : ''; }).join('');
   function body(page, v, ctx, rows, props) {
     const lists = [], at = $('.vbody', box), by = D.propOf(page.db, v.group);

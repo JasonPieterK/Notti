@@ -84,7 +84,7 @@ export function toMarkdown(n, { get, titleOf, asset = (_, name) => name }) {
     const make = {
       h: () => '# ' + text(), h2: () => '## ' + text(), h3: () => '### ' + text(), th: () => '# ' + text(), th2: () => '## ' + text(), th3: () => '### ' + text(),
       todo: () => `- [${b.done ? 'x' : ' '}] ${text()}`, ul: () => '- ' + text(), toggle: () => '- ' + text(), ol: () => `${nums[i]}. ${text()}`, quote: () => '> ' + text().replace(/\n/g, '\n> '),
-      callout: () => `<aside>\n${b.e || '💡'} ${text()}\n</aside>`, text,
+      callout: () => `<aside>\n${text()}\n</aside>`, text,
       hr: () => '---', code: () => '```\n' + b.s + '\n```', eq: () => '$$\n' + b.s + '\n$$',
       table: () => b.r.map((r, at) => `| ${r.map(c => htmlToMd(c).replace(/\|/g, '\\|').replace(/\n/g, ' ')).join(' | ')} |` + (at ? '' : `\n|${' --- |'.repeat(r.length)}`)).join('\n'),
       photo: () => `![${b.cap || ''}](${encodeURI(asset(b.f, 'photo'))})`, video: () => `[${b.cap || 'video'}](${encodeURI(asset(b.f, 'video'))})`, audio: () => `[audio](${encodeURI(asset(b.f, 'audio'))})`,
