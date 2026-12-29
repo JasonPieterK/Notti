@@ -4,7 +4,7 @@ import * as D from './db.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const unescapeHtml = s => s.replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|nbsp);/gi, (m, e) => (e[0] === '#' ? String.fromCodePoint(+('0' + e.slice(1))) : { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ' }[e.toLowerCase()]));
-const MAX_BYTES = 200e6, MAX_FILES = 5000;
+const MAX_BYTES = 80e6, MAX_FILES = 5000;
 
 // ---- Text inside a line
 /** Block HTML (only the few tags Notti keeps) as Markdown. */

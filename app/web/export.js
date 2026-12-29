@@ -105,7 +105,7 @@ export async function exportPdf(n) {
 }
 
 // ---- Import
-const MAX_IMPORT = 200e6;
+const MAX_IMPORT = 80e6;
 export function importPick(done) {
   pickFile(window.Android ? '*/*' : '.md,.markdown,.txt,.csv,.zip', async f => {
     try {

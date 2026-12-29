@@ -2,7 +2,7 @@
 
 A free note app for beginners. Notes work offline.
 
-Status: Android test app 0.26.0. Needs Android 8 with Android System WebView 69 or newer.
+Status: Android test app 0.27.0. Needs Android 8 with Android System WebView 69 or newer.
 
 - `app/web/`: the app itself, plain HTML, CSS and JavaScript. `node app/icons-build.mjs <@phosphor-icons/core folder>` remakes the page icons
 - `app/build-web.mjs`, `app/old/`: the copy of the app for the APK that old WebViews can read. Run `npm install` in `app/` once
