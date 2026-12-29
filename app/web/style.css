@@ -323,3 +323,11 @@ input[type=range]{width:100%;min-width:0;height:44px;accent-color:var(--y);touch
 .use2 .row{border:var(--line);border-radius:12px;padding:14px 16px}
 @media(max-width:420px){.railed .box_ .row:not(.big,.me)>small{flex:none;max-width:40%;white-space:normal;text-align:right}
 .railed .box_ .row:not(.big,.me)>span{min-width:6.5em}}
+/* Closed, the sidebar is a thin strip with one button that opens it. */
+.rl.end{margin-top:auto}
+body.shut #rail{display:flex;flex-direction:column;align-items:center;justify-content:center;position:fixed;left:0;top:0;bottom:0;width:20px;padding:0;z-index:3;border-right:var(--line);background:var(--paper);overflow:hidden}
+body.shut #rail .rl{display:grid;place-items:center;width:20px;height:96px;color:var(--soft)}
+body.shut #app{margin-left:20px}
+body.shut #toast{left:32px}
+@media(min-width:900px){body.shut aside{display:none}body.shut .shell{grid-template-columns:minmax(0,1fr)}
+.asc{align-self:flex-end;display:grid;place-items:center;width:44px;height:44px;flex:none;margin-top:auto;color:var(--soft)}}

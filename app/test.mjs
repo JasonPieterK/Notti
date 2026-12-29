@@ -142,6 +142,10 @@ await tap('Get started');
   const menu = async (title, item) => { await p.locator('.tr', { has: p.locator('a', { hasText: title }) }).first().locator('a').dispatchEvent('contextmenu'); await inMenu(item); };
   const settings = async page => { await tap('Workspace menu'); await p.locator('.sheet').getByText('Settings').click(); await p.locator('.settings .me').waitFor(); if (page) await topic(page); };
   const topic = name => p.locator('.settings .row', { has: p.getByText(name, { exact: true }) }).click();
+  await step('sidebar closes and stays closed', async () => {
+    await home(); await tap('Close sidebar'); assert.equal(await p.locator('#rail button').count(), 1);
+    await home(); await tap('Open sidebar'); assert.ok(await p.locator('#rail button').count() > 5);
+  });
   await step('search and backlinks', async () => {
     await home(); await p.locator('#rail [data-a=search]').click();
     await p.getByText('Today', { exact: true }).waitFor(); await p.keyboard.type('find my note about tokio'); await p.locator('.hits').getByText('Japan plan').waitFor(); await shot('11-search');

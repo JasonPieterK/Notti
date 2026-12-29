@@ -46,7 +46,7 @@ const T = {
   findIcon: ['Search icons', 'Cari ikon'], noIcons: ['No icon with that name.', 'Tidak ada ikon dengan nama itu.'],
   'm.look': ['Look', 'Tampilan'], 'm.page': ['Page', 'Halaman'], 'm.send': ['Send', 'Kirim'], 'm.tidy': ['Organise', 'Atur'], moreTools: ['More tools', 'Alat lain'],
   'w.use': ['What do you want to write?', 'Mau menulis apa?'], 'use.notes': ['Notes', 'Catatan'], 'use.notesSub': ['Ideas, lists and daily things', 'Ide, daftar, dan hal sehari-hari'],
-  'use.book': ['A book', 'Buku'], 'use.bookSub': ['Chapters and a word goal', 'Bab dan target kata'], pages: ['Pages', 'Halaman'],
+  'use.book': ['A book', 'Buku'], 'use.bookSub': ['Chapters and a word goal', 'Bab dan target kata'], pages: ['Pages', 'Halaman'], 'side.open': ['Open sidebar', 'Buka bilah sisi'], 'side.close': ['Close sidebar', 'Tutup bilah sisi'],
   books: ['Books', 'Buku'], 'bk.new': ['New book', 'Buku baru'], 'bk.name': ['Book title', 'Judul buku'], 'bk.untitled': ['My book', 'Bukuku'],
   'bk.kind': ['Kind', 'Jenis'], 'bk.fiction': ['Fiction', 'Fiksi'], 'bk.nonfiction': ['Non-fiction', 'Nonfiksi'], 'bk.length': ['Length goal', 'Target panjang'], 'bk.noGoal': ['No goal', 'Tanpa target'],
   'bk.make': ['Create book', 'Buat buku'], 'bk.words': ['{n} words', '{n} kata'], 'bk.of': ['{n} of {m} words', '{n} dari {m} kata'], 'bk.continue': ['Continue writing', 'Lanjut menulis'],
