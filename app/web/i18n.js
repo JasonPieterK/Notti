@@ -44,6 +44,7 @@ const T = {
   'keep.none': ['This browser cannot write to a folder. Use “Back up” above.', 'Browser ini tidak bisa menulis ke folder. Pakai “Cadangkan” di atas.'],
   bringBack: ['Bring back my notes', 'Kembalikan catatanku'], 's.cloud': ['Keep a copy in the cloud', 'Simpan salinan di cloud'],
   findIcon: ['Search icons', 'Cari ikon'], noIcons: ['No icon with that name.', 'Tidak ada ikon dengan nama itu.'],
+  'm.look': ['Look', 'Tampilan'], 'm.page': ['Page', 'Halaman'], 'm.send': ['Send', 'Kirim'], 'm.tidy': ['Organise', 'Atur'], moreTools: ['More tools', 'Alat lain'],
   books: ['Books', 'Buku'], 'bk.new': ['New book', 'Buku baru'], 'bk.name': ['Book title', 'Judul buku'], 'bk.untitled': ['My book', 'Bukuku'],
   'bk.kind': ['Kind', 'Jenis'], 'bk.fiction': ['Fiction', 'Fiksi'], 'bk.nonfiction': ['Non-fiction', 'Nonfiksi'], 'bk.length': ['Length goal', 'Target panjang'], 'bk.noGoal': ['No goal', 'Tanpa target'],
   'bk.make': ['Create book', 'Buat buku'], 'bk.words': ['{n} words', '{n} kata'], 'bk.of': ['{n} of {m} words', '{n} dari {m} kata'], 'bk.continue': ['Continue writing', 'Lanjut menulis'],

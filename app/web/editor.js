@@ -552,7 +552,9 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
 
   // ---- Tools above the keyboard
   const tool = (a, i, k) => `<button data-e="${a}" aria-label="${t(k)}">${ic(i, 24)}</button>`;
-  bar.innerHTML = tool('add', 'plus', 'add') + tool('page', 'file-plus', 'subPage') + tool('style', 'text-aa', 'style') + tool('at', 'at', 'mention') + tool('todo', 'check-square', 'todo') + tool('outdent', 'text-outdent', 'outdent') + tool('indent', 'text-indent', 'indent') + tool('photo', 'image', 'photo') + tool('draw', 'pencil-simple-line', 'draw') + tool('undo', 'arrow-u-up-left', 'undo') + tool('redo', 'arrow-u-up-right', 'redo') + tool('up', 'arrow-up', 'up') + tool('down', 'arrow-down', 'down') + tool('block', 'dots-three', 'blockMenu') + tool('hide', 'keyboard', 'hideKb');
+  bar.innerHTML = tool('add', 'plus', 'add') + tool('style', 'text-aa', 'style') + tool('todo', 'check-square', 'todo') + tool('photo', 'image', 'photo') + tool('more', 'dots-three', 'moreTools') + tool('page', 'file-plus', 'subPage') + tool('at', 'at', 'mention') + tool('outdent', 'text-outdent', 'outdent') + tool('indent', 'text-indent', 'indent') + tool('draw', 'pencil-simple-line', 'draw') + tool('undo', 'arrow-u-up-left', 'undo') + tool('redo', 'arrow-u-up-right', 'redo') + tool('up', 'arrow-up', 'up') + tool('down', 'arrow-down', 'down') + tool('block', 'dots-three-vertical', 'blockMenu') + tool('hide', 'keyboard', 'hideKb');
+  bar.classList.remove('open');
+  for (const b of [...bar.children].slice(5)) b.classList.add('x2');
   function buttons() {
     $('[data-e=undo]', bar).disabled = !past.length;
     $('[data-e=redo]', bar).disabled = !future.length;
@@ -585,6 +587,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     });
   }
   bar.onclick = e => {
+    if (e.target.closest('[data-e=more]')) { bar.classList.toggle('open'); $('[data-e=more]', bar).setAttribute('aria-expanded', bar.classList.contains('open')); edge(); return; }
     const a = e.target.closest('button')?.dataset.e;
     if (a === 'add') sheetAdd();
     if (a?.startsWith('f-')) { format(a.slice(2)); soon(); }

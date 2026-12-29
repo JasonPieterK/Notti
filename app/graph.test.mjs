@@ -89,7 +89,7 @@ try {
     await flip('Reset'); await p.getByRole('group', { name: 'Colour' }).getByRole('button', { name: 'By group' }).click(); await p.goBack(); await calm(); await shot('o7-groups'); await tap('Graph options'); await flip('Reset'); await p.goBack(); await p.waitForTimeout(400);
   });
   await step('around one page, from its menu', async () => {
-    await p.goto(url + '#/n/trip'); await p.locator('#app .title').waitFor(); await tap('More'); await p.locator('.sheet').getByText('Show in graph').click(); await p.locator('#app .gbox').waitFor();
+    await p.goto(url + '#/n/trip'); await p.locator('#app .title').waitFor(); await tap('More'); await p.locator('.sheet summary', { hasText: 'Page' }).click(); await p.locator('.sheet').getByText('Show in graph').click(); await p.locator('#app .gbox').waitFor();
     assert.equal(await label(), '5 pages, 4 connections'); await calm(); await shot('g5-one');
     await p.locator('.gchips .pk').click(); assert.equal(await label(), '17 pages, 23 connections'); await calm(); await shot('g6-one-all');
     await p.goBack(); await p.locator('#app .title').waitFor(); assert.equal(await p.locator('#app .title').inputValue(), 'Kyoto in April');
