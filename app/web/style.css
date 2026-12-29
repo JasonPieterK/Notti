@@ -338,3 +338,7 @@ body.shut .top,body.shut .sr h1,body.shut .home>.hi:first-child,body.shut .setti
 .quick{display:flex;gap:8px;padding:0 16px 14px}
 .quick button{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:12px;border:var(--line);border-radius:14px;font-size:14px;font-weight:550;text-align:left}
 .quick span{max-width:100%;overflow-wrap:anywhere}
+/* A very long title shows four lines until it is tapped; a long name stays on one line. */
+.note .title:not(:focus){max-height:4.6em}
+.home .hi .who{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.note .meta a{max-width:100%;overflow-wrap:anywhere}

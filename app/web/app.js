@@ -227,7 +227,7 @@ function homeScreen() {
   const late = prefs.remind && recents.length && daysBetween(prefs.backedUp || prefs.since, localDay()) >= 7;
   const nudge = late ? `<a class="row nudge" data-key="nudge" href="#/settings/files">${ic('download-simple', 20)}<span>${t('s.nudge')}</span>${ic('caret-right', 15)}</a>` : '';
   const cloud = !prefs.syncAsked && sync.ready && !sync.status.user && books().length ? `<a class="row nudge" data-key="cloud" data-a="cloud" href="#/settings/you">${ic('upload-simple', 20)}<span>${t('s.cloud')}</span>${ic('caret-right', 15)}</a>` : '';
-  const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1><p class="hdate">${esc(new Intl.DateTimeFormat(lang.now, { weekday: 'long', day: 'numeric', month: 'long' }).format())}</p>${quickRow()}`;
+  const hello = `<h1 class="hi">${esc(greeting(''))}${prefs.name ? `, <span class="who">${esc(prefs.name)}</span>` : ''}</h1><p class="hdate">${esc(new Intl.DateTimeFormat(lang.now, { weekday: 'long', day: 'numeric', month: 'long' }).format())}</p>${quickRow()}`;
   const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${hello}${nudge}${cloud}${wideScreen.matches && books().length ? section('books', shelf()) : ''}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}`);
   st.showFiles(html);
   // Home stays in memory: coming back changes only the rows that are different.
@@ -271,7 +271,9 @@ function noteScreen(n) {
 <div class="bar" role="toolbar" aria-label="${t('add')}"></div></div>`);
   if (prefs.last !== n.id) { prefs.last = n.id; st.savePrefs(); }
   $('.path')?.scrollTo(1e4, 0);
-  const title = $('.title'), size = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
+  const title = $('.title');
+  title.onblur = () => { title.scrollTop = 0; };
+  const size = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
   let timer, dirty = false;
   const save = () => { clearTimeout(timer); if (dirty) { dirty = false; st.saveNote(n).catch(() => { dirty = true; }); } };
   const touch = () => { n.updated = Date.now(); n.starter = false; dirty = true; clearTimeout(timer); timer = setTimeout(save, 300); extra(); };
