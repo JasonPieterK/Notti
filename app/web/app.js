@@ -176,9 +176,7 @@ function sections() {
 }
 const TONES = Object.values(GROUPS);
 const tone = id => TONES[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length]; // a page keeps its colour
-// The first words that the card does not already show as its name.
-const peek = n => { const lines = st.plain(n).split('\n').filter(x => x.trim()); return (n.title.trim() ? lines[0] : lines[1])?.slice(0, 60) || ''; };
-const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}" data-key="${n.id}"><span class="cv" data-tone="${tone(n.id)}">${n.cover ? art(n.cover) : `<small>${esc(peek(n))}</small>`}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
+const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}" data-key="${n.id}"><span class="cv" data-tone="${tone(n.id)}">${n.cover ? art(n.cover) : ''}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
 const dock = () => `<div class="dock"><button class="find" data-a="search">${ic('magnifying-glass', 22)}<span>${t('search')}</span></button>${btn('new', 'note-pencil', t('new'), 'make', 25)}</div>`;
 
 let tipTime = 0; // the tip leaves by itself, so it does not stay over a page

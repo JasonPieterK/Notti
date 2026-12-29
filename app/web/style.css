@@ -268,12 +268,11 @@ table.dt.dt tr td{background:var(--paper);font-weight:400;border-width:0 1px 1px
 /* Speed: the browser skips what is off the screen */
 .tc{content-visibility:auto;contain-intrinsic-size:auto 160px auto 165px}
 .gv .rest{grid-column:1/-1}.rest,.dt .rest td,table.dt.dt .rest td{padding:0;border:0}.dt .sizer{visibility:collapse}.sizer .rn,.sizer span{padding:6px 10px;display:inline-flex;gap:6px}
-.rc .cv small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:5px 9px 0;font-size:10.5px;line-height:1.3;color:var(--soft);overflow-wrap:anywhere}
 .bar.more{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),#0002);mask-image:linear-gradient(90deg,#000 calc(100% - 36px),#0002)}
 .bar [data-e^=f-],.bar.sel [data-e]:not([data-e^=f-]):not([data-e=hide]){display:none}.bar.sel [data-e^=f-]{display:grid}
 .allb[hidden]{display:none}.more_{width:100%;justify-content:center;margin-top:10px}
 @media(max-width:359px){.hd{padding-right:8px}.hd h1{font-size:19px}}
-@media(max-height:500px) and (max-width:899px){.home .hi{font-size:20px;margin-block:2px}.rc .cv{height:26px}.rc .ri{top:15px}.rc .cv small{display:none}.rc b{min-height:0}}
+@media(max-height:500px) and (max-width:899px){.home .hi{font-size:20px;margin-block:2px}.rc .cv{height:26px}.rc .ri{top:15px}.rc b{min-height:0}}
 @media(min-width:600px) and (max-width:899px){.home,.doc,.plain{max-width:680px;margin-inline:auto;width:100%}}
 .bkc{border:var(--line);border-radius:14px;margin:0 6px 8px;overflow:hidden}.bkc>a{display:block;padding:12px 14px}.bkc b{display:block;font-weight:600;overflow-wrap:anywhere}.bkc small{display:block;color:var(--soft);font-size:13px}.bkc .go{border-top:var(--line);min-height:48px}.bkc .go span{display:block;font-weight:550}
 .prog{display:block;height:6px;border-radius:3px;background:var(--pale);margin-top:8px;overflow:hidden}.prog i{display:block;height:100%;background:var(--y);transform-origin:0 0}
