@@ -307,3 +307,19 @@ input[type=range]{width:100%;min-width:0;height:44px;accent-color:var(--y);touch
 .bar:not(.open) .x2{display:none}
 .fold_>summary{list-style:none;cursor:pointer}.fold_>summary::-webkit-details-marker{display:none}.fold_>summary>span{flex:1;text-align:left}.fold_>summary>svg:last-child{transition:transform 240ms var(--ease);color:var(--soft)}.fold_[open]>summary>svg:last-child{transform:rotate(180deg)}.fold_>:not(summary){margin-left:14px;width:calc(100% - 14px)}.fold_[open]>:not(summary){animation:unfold 240ms var(--ease)}@keyframes unfold{from{opacity:0;transform:translateY(-6px)}}
 @media(prefers-reduced-motion:reduce){.fold_[open]>:not(summary){animation:none}}
+
+/* The slim column of places on a phone. It never closes. */
+#rail{display:none}
+@media(max-width:899px){
+#rail:not([hidden]){display:flex;flex-direction:column;align-items:center;gap:6px;position:fixed;left:0;top:0;bottom:0;width:52px;z-index:3;padding:10px 0;border-right:var(--line);background:var(--paper);overflow:hidden auto}
+.rl{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:10px;color:var(--soft)}
+.rl[aria-current]{background:var(--pale);color:var(--ink)}
+.railed #app{margin-left:52px}
+.railed #toast{left:64px}
+.home .tab{display:none}
+}
+.first{display:flex;justify-content:center;padding:28px 16px}
+.use2{display:flex;flex-direction:column;gap:8px;margin:16px 16px 0}
+.use2 .row{border:var(--line);border-radius:12px;padding:14px 16px}
+@media(max-width:420px){.railed .box_ .row:not(.big,.me)>small{flex:none;max-width:40%;white-space:normal;text-align:right}
+.railed .box_ .row:not(.big,.me)>span{min-width:6.5em}}

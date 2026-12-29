@@ -54,7 +54,7 @@ for (const [, root, body] of css.matchAll(/(:root(?:\[[^\]]*\])?)\s*\{([^{}]*--t
 const names = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'];
 extra.push(`@supports not (color:color-mix(in srgb,red 50%,transparent)){${soft.join('')}${names.map(n => `[data-k=bg-${n}]{background:var(--soft-${n})!important}`).join('')}}`);
 // Old WebViews draw tightened headings with the words run together.
-extra.push('.nogap *{letter-spacing:normal!important}', '.nogap .row>span{flex:1 1 auto}', '.nogap .row>small{min-width:0;text-align:right}', '.nogap .acc button{height:44px}', '.nogap [hidden]{display:none!important}');
+extra.push('.nogap *{letter-spacing:normal!important}', '.nogap .row>span{flex:1 1 auto;min-width:6.5em}', '.nogap .due input{flex:0 0 auto;min-width:9.5em}', '.nogap .row>small{flex:0 1 auto;min-width:0;text-align:right}', '.nogap .acc button{height:44px}', '.nogap [hidden]{display:none!important}');
 await writeFile(to + 'style.css', `${css}\n${extra.join('\n')}\n`);
 
 const page = await readFile(from + 'index.html', 'utf8');
