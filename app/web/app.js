@@ -108,8 +108,8 @@ const actions = {
   new: () => create(),
   cloud: () => { prefs.syncAsked = true; st.savePrefs(); go('#/settings/you'); },
   book: () => newBook(b => go('#/n/' + b.id)),
-  space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('graph', 'graph', t('graph'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
-    act: { today: () => shut(today), templates: () => shut(() => go('#/templates')), graph: () => shut(() => { freshGraph(); go('#/graph'); }), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
+  space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('book', 'book-open', t('bk.new'))}${row('graph', 'graph', t('graph'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
+    act: { book: () => shut(() => actions.book()), today: () => shut(today), templates: () => shut(() => go('#/templates')), graph: () => shut(() => { freshGraph(); go('#/graph'); }), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
   }),
   fold: b => { flip(prefs.closed, b.dataset.id); render(); },
   toggle: b => { flip(prefs.open, b.dataset.id); render(); },
@@ -158,7 +158,7 @@ function mentions(n, name) {
 const pageIcon = n => n.icon ? `<i class="emo">${pic(n.icon)}</i>` : ic(n.db ? 'table' : st.isBlank(n) ? 'file' : 'file-text', 21);
 const listed = () => st.alive().filter(n => !st.isBlank(n) || n.starter || st.parentOf(n));
 const spaceMark = () => (prefs.spaceIcon ? `<i class="emo">${pic(prefs.spaceIcon)}</i>` : '<img src="logo/symbol-ink.svg" alt="">');
-const tabs = () => `<header class="top"><button class="space" data-a="space" aria-label="${t('workspace')}">${spaceMark()}${prefs.space ? `<b>${esc(prefs.space)}</b>` : ''}</button>${[['home', 'house', ''], ['inbox', 'tray', 'inbox']].map(([a, i, p]) => { const on = (route()[0] || '') === p; return btn(a, on ? i + '-fill' : i, t(a), 'tab', 23, on ? 'aria-current="page"' : ''); }).join('')}</header>`;
+const tabs = () => `<header class="top"><button class="space" data-a="space" aria-label="${t('workspace')}">${spaceMark()}${prefs.space ? `<b>${esc(prefs.space)}</b>` : ''}</button>${route()[0] === 'inbox' ? btn('home', 'house', t('home'), 'tab', 23) : btn('inbox', 'tray', t('inbox'), 'tab', 23)}</header>`;
 function treeRow(n, seen, parents) {
   const has = !n.db && parents.has(n.id), open = has && prefs.open.includes(n.id) && !seen.has(n.id), name = titleOf(n), here = route()[0] === 'n' && route()[1] === n.id;
   const kids = open ? st.childrenOf(n.id) : []; // rows show in their database, not in the tree
@@ -172,7 +172,7 @@ function sections() {
   const all = listed(), parents = new Set(all.map(n => st.parentOf(n)?.id)), tree = list => `<ul class="tree">${list.map(n => treeRow(n, new Set(), parents)).join('')}</ul>`;
   const favs = all.filter(n => n.pin).sort((a, b) => a.created - b.created), roots = all.filter(n => !st.parentOf(n)).sort((a, b) => a.created - b.created);
   return (favs.length ? section('favorites', tree(favs)) : '')
-    + section('private', (roots.length ? tree(roots) : '') + `<button class="row add" data-key="add" data-a="new">${ic('plus', 19)}<span>${t('new')}</span></button>`, btn('new', 'plus', t('new'), 'plus', 20));
+    + section('private', roots.length ? tree(roots) : '');
 }
 const TONES = Object.values(GROUPS);
 const tone = id => TONES[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length]; // a page keeps its colour
@@ -188,7 +188,7 @@ function homeScreen() {
   const nudge = late ? `<a class="row nudge" data-key="nudge" href="#/settings/files">${ic('download-simple', 20)}<span>${t('s.nudge')}</span>${ic('caret-right', 15)}</a>` : '';
   const cloud = !prefs.syncAsked && sync.ready && !sync.status.user && books().length ? `<a class="row nudge" data-key="cloud" data-a="cloud" href="#/settings/you">${ic('upload-simple', 20)}<span>${t('s.cloud')}</span>${ic('caret-right', 15)}</a>` : '';
   const hello = `<h1 class="hi">${esc(greeting(prefs.name))}</h1>`, empty = `<div class="calm first"><h1>${t('e.title')}</h1><p>${t('e.sub')}</p><button class="lnk" data-a="gallery">${t('templates')}</button></div><div class="peek_">${mascot('look', 150, 'peek')}</div>`;
-  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${nudge}${cloud}${section('books', shelf())}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : empty}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
+  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${recents.length ? hello : ''}${nudge}${cloud}${books().length ? section('books', shelf()) : ''}${!recents.length ? empty : listed().length > 6 ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}
 ${prefs.tip && recents.length ? `<div class="hint"><span>${t('hint')}</span>${btn('tip', 'x', t('closeTip'), '', 14)}</div>` : ''}`);
   st.showFiles(html);
   // Home stays in memory: coming back changes only the rows that are different.
@@ -209,7 +209,14 @@ function inboxScreen() {
   app.innerHTML = shell(`<div class="scroll home"><div class="phone">${tabs()}</div><div class="calm">${ic('check', 44)}<h1>${t('in.u')}</h1><p>${t('in.s')}</p></div></div>${dock()}`);
 }
 // A long press on a page opens its menu.
-$('#app').addEventListener('contextmenu', e => { const c = e.target.closest('.rc[data-id]'); if (c) { e.preventDefault(); noteMenu(notes.get(c.dataset.id)); } });
+$('#app').addEventListener('contextmenu', e => {
+  if (e.target.closest('.dock .make')) {
+    e.preventDefault();
+    return layer(`<h1>${t('new')}</h1>${group(row('page', 'note-pencil', t('new')) + row('book', 'book-open', t('bk.new')))}`, { act: { page: () => shut(() => create()), book: () => shut(() => actions.book()) } });
+  }
+  const c = e.target.closest('.rc[data-id],.tr[data-key]');
+  if (c) { e.preventDefault(); noteMenu(notes.get(c.dataset.id || c.dataset.key)); }
+});
 
 // ---- Covers and stickers
 const art = (cover, c = '') => cover.startsWith('file:') ? `<img class="art ${c}" data-file="${esc(cover.slice(5))}" alt="">` : `<img class="art ${c}" src="art/${esc(cover.slice(4))}.webp" alt="" draggable="false">`;
@@ -304,13 +311,17 @@ function noteMenu(n, changed) {
   const apply = x => { if (changed) return changed(x); Object.assign(n, x); st.saveNote(n).then(render, () => {}); };
   const fonts = `<div class="fonts" role="radiogroup">${st.FONTS.map(f => `<button data-l="font" data-id="${f}" data-font="${f}" aria-pressed="${n.font === f}"><i>Ag</i>${t('font.' + f)}</button>`).join('')}</div>`;
   const isRow = !!st.live(n.parent)?.db;
-  const tools = row('history', 'clock-counter-clockwise', t('history')) + row('export', 'download-simple', t('export')) + (isRow ? '' : row('asPage', 'squares-four', t('asPage')));
   const sw = (k, icon, label, on) => `<button class="row" data-l="${k}" role="switch" aria-checked="${!!on}">${ic(icon, 22)}<span>${t(label)}</span><i class="sw"></i></button>`;
   const flip_ = (k, b) => { const on = !n[k]; b.setAttribute('aria-checked', k === 'nolinks' ? !on : on); apply({ [k]: on }); };
-  const options = sw('small', 'text-aa', 'smallText', n.small) + sw('wide', 'arrows-down-up', 'fullWidth', n.wide) + (n.db ? '' : sw('locked', 'lock-simple', 'lockPage', n.locked)) + sw('nolinks', 'link', 'backlinks', !n.nolinks);
   const words = (st.plain(n).match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu) || []).length;
-  layer(`<h1>${t('actions')}</h1>${fonts}${group(options)}${group(tools)}${group(row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + row('share', 'export', t('share')) + row('copy', 'clipboard', t('copyPage')) + row('dup', 'copy', t('duplicate')) + row('move', 'arrow-elbow-up-right', t('move')) + (st.live(n.parent)?.db ? row('asTemplate', 'file-plus', t('asTemplate')) : '') + row('del', 'trash', t('del'), 'data-bad'))}${group(row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover')) + row('path', 'folder', t('path')) + row('graph', 'graph', t('graph.see')))}<p class="words">${count('words', words)}</p>`, {
+  const open_ = (icon, label, rows) => `<details class="fold_" name="acts"><summary class="row">${ic(icon, 22)}<span>${t(label)}</span>${ic('caret-down', 15)}</summary>${rows}</details>`;
+  const look = fonts + sw('small', 'text-aa', 'smallText', n.small) + sw('wide', 'arrows-down-up', 'fullWidth', n.wide) + row('icon', 'smiley', t(n.icon ? 'changeIcon' : 'addIcon')) + row('cover', 'image', t(n.cover ? 'changeCover' : 'addCover'));
+  const page = (n.db ? '' : sw('locked', 'lock-simple', 'lockPage', n.locked)) + sw('nolinks', 'link', 'backlinks', !n.nolinks) + row('history', 'clock-counter-clockwise', t('history')) + row('path', 'folder', t('path')) + row('graph', 'graph', t('graph.see'));
+  const send = row('share', 'export', t('share')) + row('export', 'download-simple', t('export')) + row('copy', 'clipboard', t('copyPage'));
+  const tidy = row('fav', n.pin ? 'star-fill' : 'star', t(n.pin ? 'unfavorite' : 'favorite')) + (n.db ? '' : row('sub', 'file-plus', t('subPage'))) + row('move', 'arrow-elbow-up-right', t('move')) + row('dup', 'copy', t('duplicate')) + (isRow ? '' : row('asPage', 'squares-four', t('asPage'))) + (st.live(n.parent)?.db ? row('asTemplate', 'file-plus', t('asTemplate')) : '');
+  layer(`<h1>${t('actions')}</h1>${group(open_('text-aa', 'm.look', look) + open_('file-text', 'm.page', page) + open_('export', 'm.send', send) + open_('folder', 'm.tidy', tidy))}${group(row('del', 'trash', t('del'), 'data-bad'))}<p class="words">${count('words', words)}</p>`, {
     act: {
+      sub: () => shut(() => create({ parent: n.id })),
       font: b => { press(b); apply({ font: b.dataset.id }); },
       small: b => flip_('small', b), wide: b => flip_('wide', b), nolinks: b => flip_('nolinks', b),
       locked: () => shut(() => { apply({ locked: !n.locked }); if (changed) render(); }),

@@ -23,7 +23,17 @@ const shot = async n => { await p.waitForTimeout(shots ? 450 : 100); if (shots) 
 const tap = name => p.getByRole('button', { name, exact: true }).click();
 const filter = async name => { await p.locator('[data-filter]').click(); await p.locator('.sheet .pk', { hasText: name }).click(); await p.waitForTimeout(400); };
 const back = async () => { await p.goBack(); await p.waitForTimeout(150); };
-const tool = name => p.locator('.bar').getByRole('button', { name, exact: true }).click();
+const tool = async name => {
+  const b = p.locator('.bar').getByRole('button', { name, exact: true });
+  if (!await b.isVisible()) await p.locator('.bar [data-e=more]').click();
+  await b.click();
+};
+const inMenu = async name => {
+  const x = p.locator('.sheet').getByText(name, { exact: true });
+  await p.locator('.sheet').first().waitFor();
+  if (!await x.isVisible()) await p.locator('.sheet details', { has: p.getByText(name, { exact: true }) }).locator('summary').click();
+  await x.click();
+};
 const body = () => p.locator('.body > .b').evaluateAll(l => l.map(b => [b.dataset.t, b.innerText.trim()]));
 let now = 1;
 const step = async (name, f) => { if (part && part !== now) return; try { await f(); console.log('ok  ', name); } catch (e) { if (shots) await p.screenshot({ path: `${shots}/FAIL.png` }); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
@@ -79,7 +89,7 @@ await tap('Get started');
     assert.ok(at('The road was white') > 0 && at('Then came') > at('The road was white') && !doc.words.join().includes('leaves'), JSON.stringify(doc.words));
     assert.ok(doc.xml.includes('word/document.xml') && doc.xml.includes('The Salt &lt;Road&gt;') && doc.xml.includes('Then came') && doc.xml.includes('>Ana<'));
     await p.goto(url + '#/n/' + await p.evaluate(async () => (await import('./book.js')).books()[0].id)); await p.locator('.bkh').waitFor();
-    await p.locator('[data-n=more]').click(); await p.locator('.sheet [data-l=export]').click(); await p.waitForTimeout(500);
+    await p.locator('[data-n=more]').click(); await inMenu('Export'); await p.waitForTimeout(500);
     const [file] = await Promise.all([p.waitForEvent('download'), p.locator('.sheet [data-l=docx]').click()]); assert.equal(file.suggestedFilename(), 'The Salt Road.docx'); await file.saveAs((shots || '/tmp') + '/book.docx');
     await p.goto(url); await p.locator('.bkc').waitFor();
     // the note the later steps search for and link to
@@ -128,7 +138,7 @@ await tap('Get started');
   const make = () => p.locator('.dock').getByRole('button', { name: 'New page' }).click();
   const home = async () => { await p.waitForTimeout(400); await p.goto(url + '#/'); await p.reload(); await p.locator('.home').waitFor(); };
   const rows = () => p.locator('.phone .tr a span').allInnerTexts();
-  const menu = async (title, item) => { await tap(`Options for ${title}`); await p.locator('.sheet').getByText(item, { exact: true }).click(); };
+  const menu = async (title, item) => { await p.locator('.tr', { has: p.locator('a', { hasText: title }) }).first().locator('a').dispatchEvent('contextmenu'); await inMenu(item); };
   const settings = async page => { await tap('Workspace menu'); await p.locator('.sheet').getByText('Settings').click(); await p.locator('.settings .me').waitFor(); if (page) await topic(page); };
   const topic = name => p.locator('.settings .row', { has: p.getByText(name, { exact: true }) }).click();
   await step('search and backlinks', async () => {
@@ -143,29 +153,28 @@ await tap('Get started');
   });
   await step('sub-pages, move, favorite', async () => {
     await make(); await p.keyboard.type('Travel'); await home();
-    await tap('Add a page inside Travel'); await p.keyboard.type('Packing'); await home();
+    await menu('Travel', 'Sub-page'); await p.locator('.title').waitFor(); await p.keyboard.type('Packing'); await home();
     assert.ok((await rows()).includes('Packing')); await shot('12-tree');
     await p.locator('.phone .tr a', { hasText: 'Travel' }).click(); await p.locator('.body .pg', { hasText: 'Packing' }).waitFor();
     await home(); await menu('Japan plan', 'Move to'); await p.locator('.sheet').getByText('Travel').click(); await p.waitForTimeout(300);
     await tap('Show pages inside Travel'); await tap('Show pages inside Travel'); assert.ok((await rows()).includes('Japan plan'));
     await menu('Travel', 'Add to Favorites'); await p.locator('.phone .s-favorites').waitFor();
-    await tap('Options for Travel').catch(() => {});
   });
   await step('icon, font, duplicate', async () => {
     await home(); await p.locator('.phone .s-private .tr a', { hasText: 'Travel' }).click(); await tap('More'); await shot('13-actions');
-    await p.locator('.sheet').getByText('Add icon').click(); await p.locator('.sheet input').fill('kereta'); await p.locator('.sheet [data-id=train]').click(); await p.locator('.pgi .pic').waitFor();
-    await tap('More'); await p.locator('.fonts').getByText('Serif').click(); await tap('Close');
+    await inMenu('Add icon'); await p.locator('.sheet input').fill('kereta'); await p.locator('.sheet [data-id=train]').click(); await p.locator('.pgi .pic').waitFor();
+    await tap('More'); await p.locator('.sheet summary', { hasText: 'Look' }).click(); await p.locator('.fonts').getByText('Serif').click(); await tap('Close');
     assert.equal(await p.locator('.note').getAttribute('data-font'), 'serif'); await shot('13-page');
-    await tap('More'); await p.locator('.sheet').getByText('Duplicate').click(); await p.waitForFunction(() => document.querySelector('.title')?.value === 'Travel (copy)');
+    await tap('More'); await inMenu('Duplicate'); await p.waitForFunction(() => document.querySelector('.title')?.value === 'Travel (copy)');
     assert.equal(await p.locator('.body .pg').count(), 2);
     await home(); assert.equal(await p.locator('.phone .s-private .tree > li', { hasText: 'Travel (copy)' }).count(), 1);
   });
   await step('trash takes sub-pages, undo, restore', async () => {
     const before = await rows();
-    await p.locator('.phone .s-private').getByRole('button', { name: 'Options for Travel', exact: true }).click(); await p.locator('.sheet').getByText('Move to Trash').click();
+    await menu('Travel', 'Move to Trash');
     await p.waitForTimeout(300); assert.ok(!(await rows()).includes('Packing'));
     await p.locator('#toast button').click(); await p.waitForTimeout(300); assert.deepEqual(await rows(), before);
-    await p.locator('.phone .s-private').getByRole('button', { name: 'Options for Travel', exact: true }).click(); await p.locator('.sheet').getByText('Move to Trash').click();
+    await menu('Travel', 'Move to Trash');
     await tap('Workspace menu'); await p.locator('.sheet').getByText('Trash').click(); await shot('14-trash');
     assert.equal(await p.locator('.tr1').count(), 1);
     await p.locator('.tr1').click(); await p.locator('.sheet').getByText('Restore').click(); await p.getByText('Trash is empty.').waitFor();
@@ -323,7 +332,7 @@ await tap('Get started');
     await db.locator('[data-d=views]').click(); await p.locator('.sheet .pk', { hasText: 'Add view' }).click(); await p.waitForTimeout(400); await sheet('Gallery'); assert.equal(await db.locator('.rcard').count(), 3); await shot('45-gallery');
   });
   await step('database: templates, inline, relation and rollup, saved', async () => {
-    await view('Table'); await db.locator('.rn', { hasText: 'Buy milk' }).click(); await p.locator('.props').waitFor(); await tap('More'); await sheet('Save as template'); await p.getByText('Template saved').waitFor(); await back();
+    await view('Table'); await db.locator('.rn', { hasText: 'Buy milk' }).click(); await p.locator('.props').waitFor(); await tap('More'); await inMenu('Save as template'); await p.getByText('Template saved').waitFor(); await back();
     await db.locator('[data-d=tpl]').click(); await p.locator('.sheet [data-l=use]').click(); await p.locator('.props').waitFor(); assert.equal(await p.locator('.title').inputValue(), 'Buy milk'); await p.locator('.pv_', { hasText: 'High' }).waitFor(); await back();
     await p.reload(); await db.locator('.dt').waitFor(); assert.equal((await names()).length, 4);
     await home(); assert.ok(!(await rows()).includes('Call Ana'), 'rows stay out of the page tree');
@@ -335,7 +344,7 @@ await tap('Get started');
     await p.locator('.sheet [name=of]').selectOption({ label: 'Price' }); await p.locator('.sheet [name=fn]').selectOption('sum'); await tap('Save');
     await db.locator('tbody', { hasText: '25' }).waitFor(); await shot('46-inline');
     await p.waitForTimeout(400); await p.reload(); await db.locator('tbody', { hasText: '25' }).waitFor();
-    await tap('More'); await sheet('Duplicate'); await p.waitForFunction(() => document.querySelector('.title')?.value === 'Trip (copy)'); await db.locator('.rn', { hasText: 'Hotel' }).waitFor();
+    await tap('More'); await inMenu('Duplicate'); await p.waitForFunction(() => document.querySelector('.title')?.value === 'Trip (copy)'); await db.locator('.rn', { hasText: 'Hotel' }).waitFor();
   });
   await step('database: backup keeps it, bad backup parts are dropped', async () => {
     await home(); await settings('Language and dates'); await tap('Monday'); await back(); await topic('Backup and files');
@@ -353,7 +362,7 @@ await tap('Get started');
   const text = f => new TextDecoder().decode(f.bytes);
   const side = async name => { await tap('Workspace menu'); await sheet(name); };
   const pick = name => p.locator('.tcs:not(.side) .tc', { hasText: name }).first().click();
-  const action = async name => { await tap('More'); await sheet(name); };
+  const action = async name => { await tap('More'); await inMenu(name); };
   await step('templates: gallery and your own', async () => {
     await home(); await side('Templates'); await p.getByText('To make your own').waitFor(); await shot('50-templates');
     await filter('Work'); assert.equal(await p.locator('.tc').count(), 4); await shot('50-work'); await pick('Tasks'); await shot('51-database'); await tap('Close'); await filter('All');
@@ -420,7 +429,7 @@ await tap('Get started');
     await action('Lock page'); await p.locator('.note.locked').waitFor();
     assert.equal(await p.locator('.body').getAttribute('contenteditable'), 'false'); assert.ok(await p.locator('.title').evaluate(e => e.readOnly)); assert.ok(await p.locator('.bar').isHidden());
     await p.reload(); await p.locator('.note.locked.small').waitFor();
-    await tap('More'); assert.equal(await p.locator(".sheet .words").innerText(), await p.locator(".wc").innerText()); await shot('61-page-menu'); await sheet('Lock page'); await p.locator('.note:not(.locked) .body[contenteditable=true]').waitFor();
+    await tap('More'); assert.equal(await p.locator(".sheet .words").innerText(), await p.locator(".wc").innerText()); await shot('61-page-menu'); await inMenu('Lock page'); await p.locator('.note:not(.locked) .body[contenteditable=true]').waitFor();
   });
   await step('settings', async () => {
     await home(); await settings(); await p.locator('.settings .me').click(); await p.getByLabel('Your name').fill('Sam'); await back(); await p.locator('.me b', { hasText: 'Sam' }).first().waitFor();

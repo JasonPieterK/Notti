@@ -3,7 +3,11 @@
 const less = matchMedia('(prefers-reduced-motion: reduce)'), big = matchMedia('(min-width:900px)'); // asked once: asking again is slow
 export const quiet = () => less.matches;
 const OUT = 'cubic-bezier(.23,1,.32,1)', SLIDE = 'cubic-bezier(.35,.1,.15,1)';
-const IN = 440, BACK = 400; // the slide starts gently, so it does not hit in from the side
+// A spring that never overshoots, as on an iPhone: it starts gently and settles softly. Older phones get a plain curve.
+const spring = k => (1 - (1 + 9 * k) * Math.exp(-9 * k)) / (1 - 10 * Math.exp(-9));
+const SPRING = CSS.supports('animation-timing-function', 'linear(0, 1)') ? `linear(${Array.from({ length: 41 }, (_, i) => +spring(i / 40).toFixed(4)).join(',')})` : SLIDE;
+if (SPRING !== SLIDE) document.documentElement.style.setProperty('--drawer', SPRING);
+const IN = 500, BACK = 460;
 /** Work that can wait until the slide is over. */
 export const AFTER = IN + 60;
 /** A part of the screen that changes in place. */
@@ -48,12 +52,12 @@ export function arrive(dir, old) {
     const out = [{ transform: 'none', opacity: 1 }, { transform: 'translateX(-24%)', opacity: .4 }];
     if (old.home) {
       old.el.classList.remove('away');
-      old.el.animate(out, { duration: IN, easing: SLIDE }).onfinish = () => old.el.on || old.el.classList.add('away');
-    } else ghost(old.el, old.r, out, IN, SLIDE, -1);
-    el.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: IN, easing: SLIDE });
+      old.el.animate(out, { duration: IN, easing: SPRING }).onfinish = () => old.el.on || old.el.classList.add('away');
+    } else ghost(old.el, old.r, out, IN, SPRING, -1);
+    el.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: IN, easing: SPRING });
   } else {
-    if (!old.home) ghost(old.el, old.r, [{ transform: 'none' }, { transform: 'translateX(100%)' }], BACK, SLIDE);
-    el.animate([{ transform: 'translateX(-24%)', opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: BACK, easing: SLIDE });
+    if (!old.home) ghost(old.el, old.r, [{ transform: 'none' }, { transform: 'translateX(100%)' }], BACK, SPRING);
+    el.animate([{ transform: 'translateX(-24%)', opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: BACK, easing: SPRING });
   }
 }
 
@@ -137,7 +141,7 @@ export function dismiss(root) {
   if (dim) ghost(dim, r, [{ opacity: 1 }, { opacity: 0 }], 200, 'ease-out', 5);
   box.at = box.scrollTop;
   box.style.transition = 'none';
-  ghost(box, r, dim ? [{ transform: from }, { transform: 'translateY(100%)' }] : [{ opacity: 1 }, { opacity: 0 }], dim ? 220 : 160, dim ? SLIDE : 'ease-out', 6);
+  ghost(box, r, dim ? [{ transform: from }, { transform: 'translateY(100%)' }] : [{ opacity: 1 }, { opacity: 0 }], dim ? box.flick || 280 : 160, dim ? (box.flick ? OUT : SPRING) : 'ease-out', 6);
 }
 /** Lets a finger pull the sheet down to close it. */
 export function pullDown(box, close) {
@@ -158,7 +162,12 @@ export function pullDown(box, close) {
   const end = e => {
     if (!on) return;
     on = false;
-    if (e.type === 'touchend' && (by > box.offsetHeight * .35 || (by > 24 && by / (e.timeStamp - at) > .5))) return close();
+    const speed = by / (e.timeStamp - at);
+    if (e.type === 'touchend' && (by > box.offsetHeight * .35 || (by > 24 && speed > .5))) {
+      // It leaves at the finger's speed.
+      if (speed > .5) box.flick = Math.min(300, Math.max(140, (box.offsetHeight - by) * 2 / speed));
+      return close();
+    }
     box.style.transition = box.style.transform = '';
   };
   box.addEventListener('touchend', end);

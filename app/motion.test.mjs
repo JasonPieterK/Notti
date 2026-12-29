@@ -38,8 +38,8 @@ try {
     assert.equal(await p.evaluate(() => [...document.querySelectorAll('.home [data-key]')].filter(x => x.offsetWidth && getComputedStyle(x).opacity !== '1').length), 0);
   });
   await step('pages slide, both ways', async () => {
-    const m = await moving('.phone .tr a'); assert.ok(m.all >= 2 && m.ghosts === 0, JSON.stringify(m)); // Home itself moves, no copy await p.waitForTimeout(120); await shot('m6-forward'); await p.waitForTimeout(300); assert.equal(await ghosts(), 0);
-    await p.evaluate(() => history.back()); await p.locator('.ghost').waitFor({ state: 'attached' }); await p.waitForTimeout(60); await shot('m7-back'); await p.waitForTimeout(350); assert.equal(await ghosts(), 0); await p.locator('.home').waitFor();
+    const m = await moving('.phone .tr a'); assert.ok(m.all >= 2 && m.ghosts === 0, JSON.stringify(m)); // Home itself moves, no copy await p.waitForTimeout(120); await shot('m6-forward'); await p.waitForTimeout(500); assert.equal(await ghosts(), 0);
+    await p.evaluate(() => history.back()); await p.locator('.ghost').waitFor({ state: 'attached' }); await p.waitForTimeout(60); await shot('m7-back'); await p.waitForTimeout(500); assert.equal(await ghosts(), 0); await p.locator('.home').waitFor();
   });
   await step('list rows glide', async () => {
     const m = await moving('.phone .tr .tg'); assert.ok(m.all >= 2 && m.ghosts >= 1, JSON.stringify(m)); await p.waitForTimeout(300); assert.equal(await ghosts(), 0);
