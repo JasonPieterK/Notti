@@ -206,21 +206,19 @@ table.dt.dt tr td{background:var(--paper);font-weight:400;border-width:0 1px 1px
 @keyframes pop{40%{transform:scale(1.18)}}@keyframes draw_{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 
 /* Mascot */
-.masc{fill:var(--ink);overflow:visible;transform-origin:50% 100%}.masc .eyes{fill:var(--paper);transform-origin:128px 100px}.masc .look{transition:transform 260ms var(--ease)}
-.masc:not(.sleepy):not(.happy) .eyes{animation:blink 5s 1.2s infinite}.masc.peek{animation:peek 500ms 300ms var(--ease) backwards}
-@keyframes blink{0%,95%,100%{transform:none}97.5%{transform:scaleY(.08)}}@keyframes peek{from{transform:translateY(100%)}}
+.masc{fill:var(--ink)}.masc .eyes{fill:var(--paper)}
+
 #splash{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:var(--paper)}
 @media(prefers-color-scheme:dark){:root:not([data-theme]) #splash{--paper:#000;--ink:#F2F2F2}}
-#splash .masc .eyes,.yb .masc .eyes,.born .masc .eyes{animation:none}
-@media(prefers-reduced-motion:reduce){.masc,.masc .eyes,.b.ticking::before,.b.ticking::after{animation:none!important}}
+@media(prefers-reduced-motion:reduce){.b.ticking::before,.b.ticking::after{animation:none!important}}
 
 /* Greeting and empty Home */
-.hi{font-size:26px;letter-spacing:-.02em;line-height:1.15;font-weight:600;padding:12px 18px 10px}.rdy{color:var(--soft);padding:0 18px 10px;margin-top:-4px}.born{padding:14px 18px 0}
-.calm .masc{margin-bottom:8px}.first{padding-top:14vh}.first .lnk{color:var(--ink)}.peek_{position:absolute;right:34px;bottom:58px;overflow:hidden;height:112px;transform:rotate(-6deg)}
+.hi{font-size:26px;letter-spacing:-.02em;line-height:1.15;font-weight:600;padding:12px 18px 10px}.rdy{color:var(--soft);padding:0 18px 10px;margin-top:-4px}
+.first{padding-top:14vh}.first .lnk{color:var(--ink)}
 .scroll.plain .calm{padding-top:14vh}
 
 /* Introduction, second part */
-.nm,.bt{display:block;width:calc(100% - 48px);margin:24px 24px 0;font-size:20px;font-weight:500}.yb .masc{cursor:pointer}
+.nm,.bt{display:block;width:calc(100% - 48px);margin:24px 24px 0;font-size:20px;font-weight:500}
 .qs{padding:22px 24px 0}.intro .qs h2{display:flex;align-items:center;gap:8px;padding:0 0 12px;font-size:17px}
 .own{display:flex;gap:8px;margin-top:10px}.own .field{min-height:48px;padding:0 14px;font-size:16px}.own button{width:48px;height:48px;border-radius:10px;border:var(--line);display:grid;place-items:center;flex:none}
 .intro .acc{padding:4px 20px 0;margin:0;justify-content:center}.thm{justify-content:center;padding:18px 20px}

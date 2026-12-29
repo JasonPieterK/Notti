@@ -3,7 +3,6 @@ import { t, count, lang, setLang } from './i18n.js';
 import * as st from './store.js';
 import { $, ic, pickSheet, pickFile, toast } from './ui.js';
 import { quiet, cascade } from './motion.js';
-import { mascot, wake } from './mascot.js';
 import { makeBook, kindRows, lengthPick, wireLength } from './book.js';
 
 const { esc, prefs } = st;
@@ -28,7 +27,7 @@ export function intro({ app, paint, depth, done }) {
   const head = (title, sub) => `<div class="oh"><h1>${esc(title).replace('\n', '<br>')}</h1>${sub ? `<p>${sub}</p>` : ''}</div>`;
   const foot = label => `<div class="ft"><button class="cta wide" data-i="next">${label}</button></div>`;
   const pages = [
-    () => `<div class="ow"><section><header class="lgx"><img class="logo" src="logo/logo-ink.svg" alt="Notti"><button class="lang" data-i="lang">${ic('globe', 20)}<span>${LANGS[lang.now]}</span>${ic('caret-down', 15)}</button></header><div class="ot1"><h1>${esc(t('w.title')).replace('\n', '<br>')}</h1><p>${t('w.sub')}</p></div></section><div class="yb">${mascot('normal', 132)}<button class="cta wide" data-i="next">${t('start')}</button><button class="lnk" data-i="restore">${t('bringBack')}</button></div></div>`,
+    () => `<div class="ow"><section><header class="lgx"><img class="logo" src="logo/logo-ink.svg" alt="Notti"><button class="lang" data-i="lang">${ic('globe', 20)}<span>${LANGS[lang.now]}</span>${ic('caret-down', 15)}</button></header><div class="ot1"><h1>${esc(t('w.title')).replace('\n', '<br>')}</h1><p>${t('w.sub')}</p></div></section><div class="yb"><button class="cta wide" data-i="next">${t('start')}</button><button class="lnk" data-i="restore">${t('bringBack')}</button></div></div>`,
     () => `<div class="scroll">${head(t('n.title'), t('n.sub'))}<input class="field nm" maxlength="40" value="${esc(o.name)}" placeholder="${t('n.ph')}" aria-label="${t('n.ph')}" autocomplete="given-name" enterkeyhint="next"></div>${foot(t('next'))}`,
     () => `<div class="scroll">${head(t('w.use'))}<div class="opn_ use2">${[['notes', 'note-pencil'], ['book', 'book-open']].map(([k, i]) => `<button class="row big" data-i="use" data-id="${k}">${ic(i, 22)}<span><b>${t('use.' + k)}</b><small>${t('use.' + k + 'Sub')}</small></span>${ic('caret-right', 15)}</button>`).join('')}</div></div>`,
     () => `<div class="scroll">${head(t('w.book'), t('w.bookSub'))}<input class="field bt" maxlength="120" value="${esc(o.title || '')}" placeholder="${t('bk.name')}" aria-label="${t('bk.name')}" enterkeyhint="next">${kindRows('data-i="kind"', o.kind || prefs.kind)}</div>${foot(t('next'))}`,
@@ -43,7 +42,6 @@ export function intro({ app, paint, depth, done }) {
     if (n && !quiet()) $('.pr i').animate([{ transform: `scaleX(${Math.max(0, shown) / of})` }, { transform: `scaleX(${n / of})` }], { duration: 400, easing: 'cubic-bezier(.23,1,.32,1)' });
     shown = n;
   }
-  wake($('.yb .masc'), quiet());
   const bt = $('.bt'), nm = $('.nm'), none = $('.len') && wireLength(box, v => { o.goal = v; keep(); });
   if (bt) { bt.oninput = () => { o.title = bt.value; keep(); }; bt.onkeydown = e => { if (e.key === 'Enter') to(4); }; }
   if (nm) { nm.oninput = () => { o.name = nm.value.trim(); keep(); }; nm.onkeydown = e => { if (e.key === 'Enter') to(2); }; nm.focus({ preventScroll: true }); }

@@ -92,12 +92,12 @@ await tap('Get started');
     await p.goto(url + '#/n/' + await p.evaluate(async () => (await import('./book.js')).books()[0].id)); await p.locator('.bkh').waitFor();
     await p.locator('[data-n=more]').click(); await inMenu('Export'); await p.waitForTimeout(500);
     const [file] = await Promise.all([p.waitForEvent('download'), p.locator('.sheet [data-l=docx]').click()]); assert.equal(file.suggestedFilename(), 'The Salt Road.docx'); await file.saveAs((shots || '/tmp') + '/book.docx');
-    await p.goto(url + '#/books'); await p.locator('.bkc').waitFor();
+    await p.goto(url + '#/'); await p.locator('.home').waitFor();
     // the note the later steps search for and link to
-    await p.locator('#rail').getByRole('button', { name: 'New page' }).click(); await p.keyboard.type('Eggs and shallots for Sunday'); await p.waitForTimeout(500); await back(); await p.locator('.home').waitFor();
+    await p.locator('.dock').getByRole('button', { name: 'New page' }).click(); await p.keyboard.type('Eggs and shallots for Sunday'); await p.waitForTimeout(500); await back(); await p.locator('.home').waitFor();
   });
   await step('editor', async () => {
-    await p.locator('#rail').getByRole('button', { name: 'New page' }).click(); await shot('06-new');
+    await p.locator('.dock').getByRole('button', { name: 'New page' }).click(); await shot('06-new');
     assert.equal(await p.locator('.title').evaluate(e => e === document.activeElement), true);
     await p.keyboard.type('Japan plan'); await p.keyboard.press('Enter');
     await p.keyboard.type('Ten days #travel'); await p.keyboard.press('Enter');
@@ -136,7 +136,7 @@ await tap('Get started');
     assert.deepEqual(await body(), before); assert.ok(before.length > 9);
     assert.ok((await body()).some(([t, x]) => t === 'table' && x.includes('Hotel')));
   });
-  const make = () => p.locator('#rail').getByRole('button', { name: 'New page' }).click();
+  const make = () => p.locator('.dock').getByRole('button', { name: 'New page' }).click();
   const home = async () => { await p.waitForTimeout(400); await p.goto(url + '#/'); await p.reload(); await p.locator('.home').waitFor(); };
   const rows = () => p.locator('.phone .tr a span').allInnerTexts();
   const menu = async (title, item) => { await p.locator('.tr', { has: p.locator('a', { hasText: title }) }).first().locator('a').dispatchEvent('contextmenu'); await inMenu(item); };
@@ -144,10 +144,10 @@ await tap('Get started');
   const topic = name => p.locator('.settings .row', { has: p.getByText(name, { exact: true }) }).click();
   await step('sidebar closes and stays closed', async () => {
     await home(); await tap('Close sidebar'); assert.equal(await p.locator('#rail button').count(), 1);
-    await home(); await tap('Open sidebar'); assert.ok(await p.locator('#rail button').count() > 5);
+    await home(); await tap('Open sidebar'); assert.ok(await p.locator('#rail button').count() > 4);
   });
   await step('search and backlinks', async () => {
-    await home(); await p.locator('#rail [data-a=search]').click();
+    await home(); await p.locator('.dock .find').click();
     await p.getByText('Today', { exact: true }).waitFor(); await p.keyboard.type('find my note about tokio'); await p.locator('.hits').getByText('Japan plan').waitFor(); await shot('11-search');
     await p.locator('.sf input').fill('eggs'); await p.locator('.hits a b', { hasText: 'Eggs and' }).click();
     await tap('1 note links here'); await p.locator('.sheet .row').click();
@@ -208,7 +208,7 @@ await tap('Get started');
     await home(); const n = await p.locator('.phone .s-private .tree > li').count();
     await settings(); await shot('15-settings'); await topic('Backup and files'); await shot('15-files');
     const [d] = await Promise.all([p.waitForEvent('download'), p.getByText('Save a backup', { exact: true }).click()]); const file = await d.path();
-    await back(); await p.getByText('Delete all pages', { exact: true }).click(); await p.locator('.sheet input').fill('DELETE'); await tap('Delete everything'); await p.locator('.home .first').waitFor(); assert.equal(await p.locator('.phone .tr').count(), 0); await shot('17-empty');
+    await back(); await p.getByText('Delete all pages', { exact: true }).click(); await p.locator('.sheet input').fill('DELETE'); await tap('Delete everything'); await p.locator('.home .hi').waitFor(); assert.equal(await p.locator('.phone .tr').count(), 0); await shot('17-empty');
     await settings('Backup and files');
     // A backup from a stranger must not run code.
     const evil = JSON.parse(await readFile(file)); evil.notes.push({ id: 'evil', title: '<img src=x onerror=alert(1)>', updated: 1, icon: '<img src=x>', font: '"><script>', cover: 'art:"><script>', blocks: [{ t: 'text', h: '<img src=x onerror=alert(1)><b onclick=alert(1)>hi</b>' }, { t: 'draw', d: { s: [{ k: 'pen', c: '"><script>', p: [1, 2, 'x', 4] }] } }] });
@@ -228,7 +228,7 @@ await tap('Get started');
   const sheet = name => p.locator('.sheet').getByText(name, { exact: true }).click();
   const slash = async (q, name) => { await type('/' + q); await p.locator('.menu button', { has: p.locator('b', { hasText: new RegExp(`^${name}$`) }) }).click(); };
   now = 2;
-  if (part === 2) { await p.goto(url); await tap('Get started'); await tap('Skip'); await p.locator('.home .first').waitFor(); }
+  if (part === 2) { await p.goto(url); await tap('Get started'); await tap('Skip'); await p.locator('.home .hi').waitFor(); }
   await step('headings, toggles, indent', async () => {
     await p.setViewportSize({ width: 390, height: 800 }); await fresh();
     await type('# One'); await enter(); await type('## Two'); await enter(); await type('> Fold me'); await enter();
