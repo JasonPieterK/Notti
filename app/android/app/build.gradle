@@ -7,8 +7,8 @@ android {
         applicationId 'app.notti'
         minSdk 26
         targetSdk 36
-        versionCode 29
-        versionName '0.29.0'
+        versionCode 30
+        versionName '0.30.0'
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } // the text reader has native code: phone chips only, to keep the APK small
     }
     signingConfigs {
