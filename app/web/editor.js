@@ -317,8 +317,8 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     if (f.size > MAX_FILE) return toast(t('tooBig'));
     try { await run(f); } catch (e) { console.error(e); toast(t('failed')); }
   });
-  function ask(title, value, { area, max = 2000, rows = 3, check = x => x }, run) {
-    layer(`<h1>${esc(title)}</h1>${area ? `<textarea class="field" rows="${rows}" maxlength="${max}" spellcheck="false" aria-label="${esc(title)}">${esc(value)}</textarea>` : `<input class="field" maxlength="2000" value="${esc(value)}" aria-label="${esc(title)}" enterkeyhint="done">`}<button class="cta wide" data-l="ok">${t('save')}</button>`, {
+  function ask(title, value, { area, max = 2000, rows = 3, yes = t('save'), check = x => x }, run) {
+    layer(`<h1>${esc(title)}</h1>${area ? `<textarea class="field" rows="${rows}" maxlength="${max}" spellcheck="false" aria-label="${esc(title)}">${esc(value)}</textarea>` : `<input class="field" maxlength="2000" value="${esc(value)}" aria-label="${esc(title)}" enterkeyhint="done">`}<button class="cta wide" data-l="ok">${esc(yes)}</button>`, {
       act: { ok }, ready: b => { const i = $('.field', b); i.focus(); if (!area) i.onkeydown = e => e.key === 'Enter' && ok(); },
     });
     function ok() {
@@ -335,7 +335,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
       const found = (await readPhoto(picture))?.trim();
       if (!root.isConnected) return;
       if (!found) return toast(t(found === '' ? 'noText' : 'badPhoto'));
-      ask(t('ocr'), found, { area: true, rows: 10, max: 100000 }, text => {
+      ask(t('ocr'), found, { area: true, rows: 10, max: 100000, yes: t('insert') }, text => {
         for (const line of text.split('\n').map(x => x.trim()).filter(Boolean)) last = insert({ t: 'text', h: esc(line) });
       });
     } catch (e) { console.error(e); toast(t('badPhoto')); }
