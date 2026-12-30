@@ -11,6 +11,8 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -34,6 +36,10 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -45,6 +51,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** Shows the web app from the files inside the APK. Only sync, after sign-in, uses the internet. */
 public class MainActivity extends Activity {
@@ -318,6 +325,28 @@ public class MainActivity extends Activity {
         for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
     }
 
+    private void read(String picture, int id) {
+        try {
+            byte[] bytes = Base64.decode(picture, Base64.DEFAULT);
+            Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            TextRecognizer reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            reader.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener(found -> answer(id, JSONObject.quote(found.getText())))
+                    .addOnFailureListener(e -> {
+                        android.util.Log.e("Notti", "Reading the photo failed", e);
+                        answer(id, "null");
+                    })
+                    .addOnCompleteListener(done -> reader.close());
+        } catch (RuntimeException e) {
+            android.util.Log.e("Notti", "Reading the photo failed", e);
+            answer(id, "null");
+        }
+    }
+
+    private void answer(int id, String text) {
+        if (!isDestroyed()) web.evaluateJavascript("textRead(" + id + "," + text + ")", null);
+    }
+
     /** What the page can ask Android to do. */
     private class Bridge {
         @JavascriptInterface
@@ -409,6 +438,12 @@ public class MainActivity extends Activity {
                 if (all != null) for (String n : all) names.put(n);
             }
             return names.toString();
+        }
+
+        /** Reads the words in a photo, on the phone. The answer goes to textRead(id, text), with null if it failed. */
+        @JavascriptInterface
+        public void readText(String picture, int id) {
+            runOnUiThread(() -> read(picture, id));
         }
 
         @JavascriptInterface

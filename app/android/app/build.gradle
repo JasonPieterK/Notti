@@ -7,8 +7,9 @@ android {
         applicationId 'app.notti'
         minSdk 26
         targetSdk 36
-        versionCode 28
-        versionName '0.28.0'
+        versionCode 29
+        versionName '0.29.0'
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' } // the text reader has native code: skip 32-bit x86
     }
     signingConfigs {
         // Test key only. It is public, so a store build must use another key.
@@ -30,3 +31,8 @@ android {
 // The copy of the app for the APK, readable by old WebViews. Needs Node and `npm install` in app/.
 def webCopy = tasks.register('webCopy', Exec) { workingDir '../..'; commandLine 'node', 'build-web.mjs' }
 tasks.named('preBuild') { dependsOn webCopy }
+
+dependencies {
+    // Reads the words in a photo on the phone. The model is inside the APK, so it works without internet.
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+}
