@@ -26,6 +26,11 @@ export function toast(text, action, run) {
   clearTimeout(timer);
   timer = setTimeout(() => el.classList.remove('on'), action ? 6000 : 3500);
 }
+/** Takes a message away before its time. */
+export function hush() {
+  clearTimeout(timer);
+  $('#toast').classList.remove('on');
+}
 
 // A sheet or a full screen over the page. The phone's Back closes it.
 let open = null;

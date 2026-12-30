@@ -3,7 +3,7 @@
 import { pic, picUrl } from './icons.js';
 import { t, lang } from './i18n.js';
 import { esc, clean, TYPES, FOLDS, HEADS, COLOURS, MAX_INDENT, webAddress, numbers, titleOf, notes, live, alive, saveFile, getFile, showFiles, newNote, saveNote, dateText, inside, move } from './store.js';
-import { $, ic, layer, shut, toast, pickFile, download, openLink, localDay } from './ui.js';
+import { $, ic, layer, shut, toast, hush, pickFile, download, openLink, localDay } from './ui.js';
 import { AFTER, quiet, shiftBlocks, strike } from './motion.js';
 import { drawing, openDrawing } from './draw.js';
 import { chooseKind, makeDatabase } from './dbview.js';
@@ -333,6 +333,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
       const picture = await shrink(f);
       toast(t('reading'));
       const found = (await readPhoto(picture))?.trim();
+      hush();
       if (!root.isConnected) return;
       if (!found) return toast(t(found === '' ? 'noText' : 'badPhoto'));
       ask(t('ocr'), found, { area: true, rows: 10, max: 100000, yes: t('insert') }, text => {

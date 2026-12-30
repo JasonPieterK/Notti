@@ -43,6 +43,8 @@ try {
   await p.locator('.title').waitFor();
   await pick();
   const field = p.locator('.sheet textarea');
+  await field.waitFor();
+  assert.equal(await p.locator('#toast.on').count(), 0); // "Reading the photo" goes when the words arrive
   assert.equal(await field.inputValue(), 'Milk 2\n\n<b>Eggs</b> & bread');
   assert.ok(await p.evaluate(() => window.sent.length === 8));
   await field.fill('Milk 3\n\n<b>Eggs</b> & bread');
