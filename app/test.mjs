@@ -507,7 +507,7 @@ await tap('Get started');
     assert.deepEqual(await p.evaluate(async () => { const { prefs } = await import('./store.js'); return [prefs.kind, prefs.goal, prefs.width, prefs.lead, prefs.font, prefs.paper, document.documentElement.dataset.width]; }), ['nonfiction', 30000, 's', 'l', 'serif', 'letter', 's']);
     // a week without a backup: Home says so
     await p.evaluate(async () => { const st = await import('./store.js'); st.prefs.since = '2000-01-01'; st.prefs.backedUp = ''; await st.savePrefs(); });
-    await p.goto(url); await p.reload(); await p.locator('.nudge').waitFor(); await shot('65-nudge'); await p.locator('.nudge').click(); await p.getByText('No backup yet').waitFor();
+    await p.goto(url); await p.reload(); await p.locator('.nudge[data-key=nudge]').waitFor(); await shot('65-nudge'); await p.locator('.nudge[data-key=nudge]').click(); await p.getByText('No backup yet').waitFor();
     await p.evaluate(async () => { const st = await import('./store.js'); Object.assign(st.prefs, { font: '', width: 'm', lead: 'm' }); await st.savePrefs(); });
     await p.goto(url); await p.reload();
   });

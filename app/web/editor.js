@@ -317,8 +317,8 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     if (f.size > MAX_FILE) return toast(t('tooBig'));
     try { await run(f); } catch (e) { console.error(e); toast(t('failed')); }
   });
-  function ask(title, value, { area, check = x => x }, run) {
-    layer(`<h1>${esc(title)}</h1>${area ? `<textarea class="field" rows="3" maxlength="2000" spellcheck="false" aria-label="${esc(title)}">${esc(value)}</textarea>` : `<input class="field" maxlength="2000" value="${esc(value)}" aria-label="${esc(title)}" enterkeyhint="done">`}<button class="cta wide" data-l="ok">${t('save')}</button>`, {
+  function ask(title, value, { area, max = 2000, rows = 3, yes = t('save'), check = x => x }, run) {
+    layer(`<h1>${esc(title)}</h1>${area ? `<textarea class="field" rows="${rows}" maxlength="${max}" spellcheck="false" aria-label="${esc(title)}">${esc(value)}</textarea>` : `<input class="field" maxlength="2000" value="${esc(value)}" aria-label="${esc(title)}" enterkeyhint="done">`}<button class="cta wide" data-l="ok">${esc(yes)}</button>`, {
       act: { ok }, ready: b => { const i = $('.field', b); i.focus(); if (!area) i.onkeydown = e => e.key === 'Enter' && ok(); },
     });
     function ok() {
@@ -327,7 +327,21 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     }
   }
   const address = x => webAddress(/^[a-z][a-z0-9+.-]*:/i.test(x) ? x : x && 'https://' + x);
+  // Words from a photo. Android reads them on the phone; the person checks them before they go in the note.
+  const textFromPhoto = () => pickFile('image/*', async f => {
+    try {
+      const picture = await shrink(f);
+      toast(t('reading'));
+      const found = (await readPhoto(picture))?.trim();
+      if (!root.isConnected) return;
+      if (!found) return toast(t(found === '' ? 'noText' : 'badPhoto'));
+      ask(t('ocr'), found, { area: true, rows: 10, max: 100000, yes: t('insert') }, text => {
+        for (const line of text.split('\n').map(x => x.trim()).filter(Boolean)) last = insert({ t: 'text', h: esc(line) });
+      });
+    } catch (e) { console.error(e); toast(t('badPhoto')); }
+  });
   const add = {
+    ocr: textFromPhoto,
     ...Object.fromEntries(TYPES.map(k => [k, () => put(k)])),
     hr: () => insert({ t: 'hr' }, true),
     toc: () => insert({ t: 'toc' }, true),
@@ -481,7 +495,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
   // ---- The small menu: "/" adds something, "@" mentions a date or page, "[[" links a page
   const GROUPS = [
     ['basic', [['text', 'text-t'], ['h', 'text-h'], ['h2', 'text-h'], ['h3', 'text-h'], ['todo', 'check-square'], ['ul', 'list-bullets'], ['ol', 'list-numbers'], ['toggle', 'caret-right'], ['th', 'caret-right'], ['th2', 'caret-right'], ['th3', 'caret-right'], ['quote', 'quotes'], ['callout', 'lightbulb'], ['hr', 'minus'], ['page', 'file-plus'], ['link', 'link']]],
-    ['media', [['photo', 'image'], ['video', 'video-camera'], ['audio', 'microphone'], ['file', 'paperclip'], ['web', 'globe'], ['draw', 'pencil-simple-line']]],
+    ['media', [['photo', 'image'], ...(window.Android?.readText ? [['ocr', 'camera']] : []), ['video', 'video-camera'], ['audio', 'microphone'], ['file', 'paperclip'], ['web', 'globe'], ['draw', 'pencil-simple-line']]],
     ['database', [['db', 'table'], ['dbpage', 'squares-four']]],
     ['advanced', [['table', 'table'], ['code', 'code'], ['eq', 'math-operations'], ['toc', 'list-dashes']]],
   ];
@@ -757,6 +771,18 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
   start(note.blocks);
   buttons();
   return { flush: () => { if (rest) return; if (touched || waiting || seen.takeRecords().length) flush(); }, focus: () => { root.focus(); caret(root.firstElementChild); }, load: list => { show(list); flush(); } };
+}
+
+const reading = new Map();
+let reads = 0;
+window.textRead = (id, text) => { reading.get(id)?.(text); reading.delete(id); }; // called by the Android app
+function readPhoto(blob) {
+  return new Promise((ok, no) => {
+    const file = new FileReader();
+    file.onerror = () => no(file.error);
+    file.onload = () => { const id = ++reads; reading.set(id, ok); Android.readText(file.result.split(',')[1], id); };
+    file.readAsDataURL(blob);
+  });
 }
 
 /** Makes a photo small enough to keep, and drops its hidden location data. */
