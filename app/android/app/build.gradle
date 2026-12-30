@@ -9,7 +9,7 @@ android {
         targetSdk 36
         versionCode 29
         versionName '0.29.0'
-        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' } // the text reader has native code: skip 32-bit x86
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } // the text reader has native code: phone chips only, to keep the APK small
     }
     signingConfigs {
         // Test key only. It is public, so a store build must use another key.
