@@ -59,9 +59,9 @@ try {
     await p.locator('.dock').getByRole('button', { name: 'New page' }).click(); await p.keyboard.type('List'); await p.keyboard.press('Enter');
     await p.keyboard.type('[] A long to-do that needs more than one line on a phone'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); await p.keyboard.type('> Fold'); await p.keyboard.press('Enter'); await p.keyboard.type('inside'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); await p.keyboard.type('after');
     assert.equal(await p.evaluate(() => document.getAnimations().filter(a => a.effect.target.closest?.('.body')).length), 0, 'typing moves nothing');
-    const b = await p.locator('.b[data-t=todo]').boundingBox(); await p.mouse.click(b.x + 11, b.y + 16); await p.waitForTimeout(130); await shot('m8-tick'); assert.ok(await p.locator('.strikes i').count() >= 2);
+    const b = await p.locator('.doc>.body>.b[data-t=todo]').boundingBox(); await p.mouse.click(b.x + 11, b.y + 16); await p.waitForTimeout(130); await shot('m8-tick'); assert.ok(await p.locator('.strikes i').count() >= 2);
     await p.waitForTimeout(500); assert.equal(await p.locator('.strikes').count(), 0); assert.equal(await p.locator('.b[data-done]').count(), 1); await shot('m9-ticked');
-    const f = await p.locator('.b[data-t=toggle]').boundingBox(); await p.mouse.click(f.x + 11, f.y + 16); assert.equal(await p.locator('.b.hid').count(), 1);
+    const f = await p.locator('.doc>.body>.b[data-t=toggle]').boundingBox(); await p.mouse.click(f.x + 11, f.y + 16); assert.equal(await p.locator('.b.hid').count(), 1);
     await p.waitForTimeout(400); await p.reload(); await p.locator('.b[data-done]').waitFor(); // the page itself is saved clean
     assert.equal(await p.locator('.body .strikes, .body .ticking').count(), 0);
   });

@@ -572,9 +572,16 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
 
   // ---- Tools above the keyboard
   const tool = (a, i, k) => `<button data-e="${a}" aria-label="${t(k)}">${ic(i, 24)}</button>`;
-  bar.innerHTML = tool('add', 'plus', 'add') + tool('style', 'text-aa', 'style') + tool('todo', 'check-square', 'todo') + tool('photo', 'image', 'photo') + tool('more', 'dots-three', 'moreTools') + tool('page', 'file-plus', 'subPage') + tool('at', 'at', 'mention') + tool('outdent', 'text-outdent', 'outdent') + tool('indent', 'text-indent', 'indent') + tool('draw', 'pencil-simple-line', 'draw') + tool('undo', 'arrow-u-up-left', 'undo') + tool('redo', 'arrow-u-up-right', 'redo') + tool('up', 'arrow-up', 'up') + tool('down', 'arrow-down', 'down') + tool('block', 'dots-three-vertical', 'blockMenu') + tool('hide', 'keyboard', 'hideKb');
+  bar.innerHTML = tool('add', 'plus', 'add') + tool('style', 'text-aa', 'style') + tool('todo', 'check-square', 'todo') + tool('photo', 'image', 'photo') + tool('undo', 'arrow-u-up-left', 'undo') + tool('redo', 'arrow-u-up-right', 'redo') + tool('indent', 'text-indent', 'indent') + tool('outdent', 'text-outdent', 'outdent') + tool('page', 'file-plus', 'subPage') + tool('at', 'at', 'mention') + tool('draw', 'pencil-simple-line', 'draw') + tool('up', 'arrow-up', 'up') + tool('down', 'arrow-down', 'down') + tool('block', 'dots-three-vertical', 'blockMenu') + tool('hide', 'keyboard', 'hideKb') + tool('more', 'dots-three', 'moreTools');
   bar.classList.remove('open');
-  for (const b of [...bar.children].slice(5)) b.classList.add('x2');
+  // As many tools as the width holds, the rest behind "more", which goes when all fit.
+  const all = [...bar.children], more = all.at(-1);
+  function fit() {
+    const room = Math.max(5, Math.floor((bar.clientWidth - 8) / 46)), every = room >= all.length - 1;
+    all.slice(0, -1).forEach((b, i) => b.classList.toggle('x2', !every && i >= room - 1));
+    more.hidden = every;
+    if (every) bar.classList.remove('open');
+  }
   function buttons() {
     $('[data-e=undo]', bar).disabled = !past.length;
     $('[data-e=redo]', bar).disabled = !future.length;
@@ -585,7 +592,7 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
   bar.insertAdjacentHTML('afterbegin', formats.map(([k, i]) => tool('f-' + k, i, k)).join(''));
   const edge = () => bar.classList.toggle('more', bar.scrollWidth - bar.clientWidth - bar.scrollLeft > 4);
   bar.addEventListener('scroll', edge, { passive: true });
-  new ResizeObserver(edge).observe(bar);
+  new ResizeObserver(() => { if (bar.clientWidth) fit(); edge(); }).observe(bar);
   function format(k) {
     if (k !== 'mark') return document.execCommand({ bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strikeThrough' }[k]);
     const s = getSelection();
