@@ -37,7 +37,7 @@ const PHP = process.env.PHP_IMAGE; // such as php:7.2-cli, to test with Docker
 const port = await new Promise(ok => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const args = ['-d', `sendmail_path=cat >> ${PHP ? '/srv' : box}/mail.txt`, '-S', `127.0.0.1:${port}`, `${PHP ? '/srv' : box}/index.php`];
 const name = `notti-test-${port}`;
-const php = PHP ? spawn('docker', ['run', '--rm', '--name', name, '--network', 'host', '-v', `${box}:/srv`, PHP, 'php', ...args], { stdio: 'ignore' }) : spawn('php', args, { stdio: 'ignore' });
+const php = PHP ? spawn('docker', ['run', '--rm', '--user', `${process.getuid()}:${process.getgid()}`, '--name', name, '--network', 'host', '-v', `${box}:/srv`, PHP, 'php', ...args], { stdio: 'ignore' }) : spawn('php', args, { stdio: 'ignore' });
 const API = `http://127.0.0.1:${port}`;
 for (let i = 0; ; i++) { try { await fetch(API); break; } catch (e) { if (i > 100) throw e; await new Promise(ok => setTimeout(ok, 100)); } }
 const sql = q => { const db = new DatabaseSync(join(box, 'data/notti.db'), { readOnly: true, timeout: 5000 }); try { return db.prepare(q).all(); } finally { db.close(); } };
