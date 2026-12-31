@@ -25,7 +25,7 @@ const moving = sel => p.evaluate(s => { const b = document.querySelector(s); b.c
 const step = async (name, f) => { try { await f(); console.log('ok  ', name); } catch (e) { await shot('FAIL-motion'); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
 try {
   await step('splash: a still logo, no mascot', async () => {
-    await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .eyes').waitFor({ state: 'attached' }); await p.waitForTimeout(250); await shot('m1-splash');
+    await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .masc').waitFor({ state: 'attached' }); await p.waitForTimeout(250); await shot('m1-splash');
     await p.locator('#splash').waitFor({ state: 'detached' }); await p.waitForTimeout(300); await shot('m2-welcome');
     assert.equal(await p.locator('.masc').count(), 0);
   });
@@ -66,7 +66,7 @@ try {
     assert.equal(await p.locator('.body .strikes, .body .ticking').count(), 0);
   });
   await step('opens with the splash, a touch skips it', async () => {
-    await p.goto('about:blank'); const at = Date.now(); await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .eyes').waitFor({ state: 'attached' }); await p.mouse.click(200, 400); await p.waitForTimeout(80); await p.mouse.click(200, 400); await p.locator('.home').waitFor(); await p.locator('#splash').waitFor({ state: 'detached' }); console.log('     open after a skip:', Date.now() - at, 'ms');
+    await p.goto('about:blank'); const at = Date.now(); await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .masc').waitFor({ state: 'attached' }); await p.mouse.click(200, 400); await p.waitForTimeout(80); await p.mouse.click(200, 400); await p.locator('.home').waitFor(); await p.locator('#splash').waitFor({ state: 'detached' }); console.log('     open after a skip:', Date.now() - at, 'ms');
   });
   assert.deepEqual(problems, []);
   console.log('movement ok');
