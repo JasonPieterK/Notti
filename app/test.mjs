@@ -117,7 +117,7 @@ await tap('Get started');
   await step('link, table, drawing, photo, voice', async () => {
     await p.locator('.b').last().click(); await p.keyboard.press('End');
     await p.keyboard.type('see [[eggs'); await p.locator('.menu button').first().click();
-    await tool('Add to this note'); await shot('08-add'); await p.locator('.sheet').getByText('Table', { exact: true }).click();
+    await tool('Add to this note'); await shot('08-add'); await p.locator('.sheet').getByText('Table', { exact: true }).first().click();
     await p.waitForTimeout(150); await p.keyboard.type('Hotel'); await p.keyboard.press('Tab');
     await tool('Drawing');
     const b = await p.locator('.pad').boundingBox();
@@ -127,7 +127,7 @@ await tap('Get started');
     const chooser = p.waitForEvent('filechooser'); await tool('Photo');
     await (await chooser).setFiles(new URL('art/cat.webp', root).pathname);
     await p.locator('.b[data-t=photo] img[src^=blob]').waitFor();
-    await tool('Add to this note'); await p.locator('.sheet').getByText('Voice recording').click();
+    await tool('Add to this note'); await p.locator('.sheet').getByText('Voice recording', { exact: true }).first().click();
     await p.waitForTimeout(900); await tap('Stop and save'); await p.locator('audio[src^=blob]').waitFor();
     await shot('10-note'); await p.locator('.note .scroll').evaluate(e => e.scrollTo(0, 0)); await shot('10-note-top');
   });

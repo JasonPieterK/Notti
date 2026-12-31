@@ -132,13 +132,26 @@ export function pickFile(accept, run) {
   i.click();
 }
 /** Gives a kept file back to the person. */
+/** Hands a file to the Android app, piece by piece. */
+async function pass(blob) {
+  Android.backupStart();
+  for (let at = 0; at < blob.size; at += 3e5) {
+    const part = await new Promise((ok, no) => { const r = new FileReader; r.onload = () => ok(r.result.split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(blob.slice(at, at + 3e5)); });
+    if (!Android.bytesPart(part)) throw Error('no space');
+  }
+}
+/** Sends a file to another app. A computer that cannot do that saves it. */
+export async function send({ blob, name, type }, title) {
+  if (window.Android) { await pass(blob); return Android.shareFile(name, type, title); }
+  const file = new File([blob], name, { type });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { return await navigator.share({ files: [file], title }); } catch (e) { if (e.name !== 'NotAllowedError') throw e; }
+  }
+  return download(blob, name);
+}
 export async function download(blob, name) {
   if (window.Android) {
-    Android.backupStart();
-    for (let at = 0; at < blob.size; at += 3e5) {
-      const part = await new Promise((ok, no) => { const r = new FileReader; r.onload = () => ok(r.result.split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(blob.slice(at, at + 3e5)); });
-      if (!Android.bytesPart(part)) throw Error('no space');
-    }
+    await pass(blob);
     return Android.saveAs(name);
   }
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });

@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.ContentUris;
 import android.content.Intent;
@@ -495,6 +496,26 @@ public class MainActivity extends Activity {
         public void share(String title, String text) {
             Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, text);
             runOnUiThread(() -> startActivity(Intent.createChooser(i, null)));
+        }
+
+        /** Sends the file made with backupStart and bytesPart to another app. */
+        @JavascriptInterface
+        public void shareFile(String name, String type, String title) {
+            File dir = new File(getCacheDir(), "share");
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) f.delete();
+            dir.mkdirs();
+            File out = new File(dir, new File(name).getName());
+            try (InputStream in = new FileInputStream(backupFile()); OutputStream to = new FileOutputStream(out)) {
+                copy(in, to);
+            } catch (IOException e) {
+                android.util.Log.w("Notti", "Could not share", e);
+                return;
+            }
+            Uri u = new Uri.Builder().scheme("content").authority(getPackageName() + ".share").appendPath(out.getName()).build();
+            Intent i = new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setClipData(ClipData.newRawUri(out.getName(), u));
+            runOnUiThread(() -> startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
         }
 
         @JavascriptInterface

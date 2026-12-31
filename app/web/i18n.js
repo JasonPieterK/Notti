@@ -24,7 +24,7 @@ const T = {
   now: ['Just now', 'Baru saja'], starter: ['Starter note', 'Catatan awal'],
   search: ['Search', 'Cari'], new: ['New page', 'Halaman baru'], workspace: ['Workspace menu', 'Menu ruang kerja'],
   today: ['Today', 'Hari ini'], yesterday: ['Yesterday', 'Kemarin'], week: ['Past 7 days', '7 hari terakhir'], older: ['Older', 'Lebih lama'],
-  allBlocks: ['All blocks', 'Semua blok'], makePage: ['Create page “{q}”', 'Buat halaman “{q}”'],
+  format: ['Format', 'Format'], plainText: ['Text', 'Teks'], image: ['Image', 'Gambar'], withPhotos: ['Include photos', 'Sertakan foto'], withInside: ['Include pages inside', 'Sertakan halaman di dalamnya'], savePhone: ['Save', 'Simpan'], copyText: ['Copy text', 'Salin teks'], findBlock: ['Search blocks', 'Cari blok'], headings: ['Headings', 'Judul'], foldable: ['Foldable', 'Bisa dilipat'], 'g.text': ['Text', 'Teks'], 'g.lists': ['Lists', 'Daftar'], 'g.page': ['Page', 'Halaman'], makePage: ['Create page “{q}”', 'Buat halaman “{q}”'],
   show_: ['Show', 'Tampilkan'], 'bk.fiction.d': ['A story with characters and places', 'Cerita dengan tokoh dan tempat'], 'bk.nonfiction.d': ['Teach or explain something', 'Mengajar atau menjelaskan sesuatu'],
   'bk.export': ['Export book', 'Ekspor buku'], 'bk.onlyDone': ['Only done chapters', 'Hanya bab selesai'],
   'bk.due': ['Deadline', 'Tenggat'], 'bk.today': ['{n} words today', '{n} kata hari ini'], 'bk.pace': ['{n} of {m} words today · {d} days left', '{n} dari {m} kata hari ini · sisa {d} hari'], 'bk.late': ['The deadline has passed', 'Tenggat sudah lewat'],

@@ -78,7 +78,7 @@ const PARTS = {
     await open('n/p1'); await measure('Graph: around a page', () => p.evaluate(() => { const a = document.createElement('a'); a.href = '#/graph/p1'; document.querySelector('#app').append(a); a.click(); }), 1500);
     // The first minutes: splash, Welcome, the questions
     await p.evaluate(async () => { const st = await import('./store.js'); st.prefs.intro = false; st.prefs.ob = null; await st.savePrefs(); });
-    await p.goto('about:blank'); await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .eyes').waitFor({ state: 'attached' }); await measure('Splash', async () => {}, 900);
+    await p.goto('about:blank'); await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .masc').waitFor({ state: 'attached' }); await measure('Splash', async () => {}, 900);
     await p.locator('#splash').waitFor({ state: 'detached' }); await measure('Welcome', () => p.mouse.move(20, 700), 900); await measure('Introduction: next', () => text('button', 'Get started')); await p.locator('.nm').fill('Mia'); await measure('Introduction: book', () => text('button', 'Continue'));
     for (const id of ['book', 'todo', 'system', 'home']) { await p.locator(`.pick[data-id=${id}]`).click(); await p.locator('.ft .cta').click(); } await p.locator('.bt').fill('Salt'); await measure('Introduction: length', () => text('button', 'Continue'));
     await measure('Home builds itself', () => text('button', 'Create book'), 1800);
