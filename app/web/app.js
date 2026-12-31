@@ -5,7 +5,7 @@ import { $, ic, loadIcons, layer, shut, closedByBack, toast, row, confirmSheet, 
 import { editor, shrink } from './editor.js';
 import { drawing } from './draw.js';
 import { databaseView, rowProps, chooseKind, makeDatabase, fillRows, sampleTable } from './dbview.js';
-import { GROUPS, TEMPLATES, blocksOf, templateOf, forYou } from './templates.js';
+import { GROUPS, TEMPLATES, STARTER_LINES, STARTER_TASKS, blocksOf, templateOf, forYou } from './templates.js';
 import { AFTER, quiet, leaving, arrive, marks, glide, cascade } from './motion.js';
 import { cut, follow } from './long.js';
 import { morph, parts } from './morph.js';
@@ -45,7 +45,7 @@ export function go(hash, replace) {
 }
 /** Draws the new screen and moves it in: from the right when it is deeper, from the left when it is back. */
 let last = null, seen = 0, shownAt = '';
-const isTab = p => !p || p === 'inbox' || p === 'books';
+const isTab = p => !p || p === 'books';
 function travel(dir) {
   const page = route()[0] || '', same = isTab(page) && isTab(last);
   if (!prefs.intro || location.hash === shownAt) return render(); // the same place does not move
@@ -66,7 +66,6 @@ function render() {
   // The same screen again: rows slide to their new place.
   const again = last === route()[0] && last !== null, root = homeMain.on ? homeMain : app, before = again ? marks(root) : new Map;
   draw();
-  rail();
   if (again) glide(root, before);
   last = prefs.intro ? route()[0] || '' : null;
   seen = depth();
@@ -87,44 +86,13 @@ function draw() {
   if (page === 'trash') return trashScreen();
   if (page === 'graph') return graphScreen(st.live(id) ? id : '', route()[2] === 'all');
   if (page === 'templates') return templatesScreen();
-  if (page === 'inbox') return inboxScreen();
   if (page === 'books') return booksScreen();
   homeScreen();
 }
 const wideScreen = matchMedia('(min-width:900px)');
 const btn = (a, icon, label, c = '', size = 22, extra = '') => `<button class="${c}" data-a="${a}" aria-label="${esc(label)}" ${extra}>${ic(icon, size)}</button>`;
-// Phones do not show the side list, so they do not build it.
-const side = () => wideScreen.matches ? `${tabs()}<button class="row" data-a="search">${ic('magnifying-glass', 20)}<span>${t('search')}</span></button><button class="row" data-a="new">${ic('note-pencil', 20)}<span>${t('new')}</span></button>${sections()}${btn('side', 'sidebar', t('side.close'), 'asc', 22)}` : '';
-const dock = () => `<div class="dock"><button class="find" data-a="search">${ic('magnifying-glass', 22)}<span>${t('search')}</span></button>${btn('new', 'note-pencil', t('new'), 'make', 25)}</div>`;
-const shell = main => `<div class="shell"><aside>${side()}</aside><main>${main}</main></div>`;
-
-// Phones have a slim column of places that never closes. Wide screens have the full list.
-function rail() {
-  const box = $('#rail'), here = route()[0] || '';
-  box.hidden = !prefs.intro;
-  document.body.classList.toggle('railed', !!prefs.intro && !prefs.shut);
-  document.body.classList.toggle('shut', !!prefs.intro && !!prefs.shut);
-  if (!prefs.intro) return;
-  if (prefs.shut) return void (box.innerHTML = btn('side', 'sidebar', t('side.open'), 'rl', 23));
-  const item = (a, i, label, on) => btn(a, i, t(label), 'rl', 23, on ? 'aria-current="page"' : '');
-  box.innerHTML = btn('side', 'sidebar', t('side.close'), 'rl', 23) + item('home', 'house', 'pages', !here)
-    + item('shelf', 'book-open', 'books', here === 'books') + item('inbox', 'tray', 'inbox', here === 'inbox') + item('settings', 'gear-six', 'settings', here === 'settings');
-}
-// The sidebar slides: out to the left before it goes, in from the left when it comes back.
-let sliding = false;
-function slideSide() {
-  if (sliding) return;
-  const flip = () => { prefs.shut = !prefs.shut; st.savePrefs(); rail(); dispatchEvent(new Event('resize')); };
-  if (quiet()) return flip();
-  const move = () => [wideScreen.matches ? $('aside') : $('#rail'), $('#app')].filter(Boolean);
-  const wide = wideScreen.matches ? $('aside')?.offsetWidth || 280 : 52;
-  const go_ = (from, to) => move().map(el => el.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], { duration: 260, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' }));
-  if (prefs.shut) { flip(); const run = go_(-wide, 0); run[0].onfinish = () => run.forEach(x => x.cancel()); return; }
-  sliding = true;
-  const run = go_(0, -wide);
-  run[0].onfinish = () => { sliding = false; flip(); run.forEach(x => x.cancel()); };
-}
-$('#rail').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) actions[b.dataset.a](b); });
+const shell = main => `<div class="shell"><main>${main}</main></div>`;
+const dock = () => `<div class="dock">${btn('search', 'magnifying-glass', t('search'), 'round')}<button class="jot" data-a="jot">${t('jot')}</button>${btn('new', 'note-pencil', t('new'), 'make round', 23)}</div>`;
 const newMenu = () => layer(`<h1>${t('new')}</h1>${group(row('page', 'note-pencil', t('new')) + row('book', 'book-open', t('bk.new')))}`, { act: { page: () => shut(() => create()), book: () => shut(() => actions.book()) } });
 
 // One click handler for the page. A button names its action in data-a.
@@ -135,18 +103,23 @@ $('#app').addEventListener('click', e => {
   if (b) actions[b.dataset.a]?.(b);
 });
 const actions = {
-  back, home: () => go('#/'), gallery: () => go('#/templates'), inbox: () => go('#/inbox'), search: () => go('#/search'),
-  side: () => slideSide(),
+  back, home: () => go('#/'), gallery: () => go('#/templates'), search: () => go('#/search'),
+  today: () => today(), jot: () => { create(); ed.focus(); }, // straight to the writing
   new: () => create(), shelf: () => go('#/books'), settings: () => go('#/settings'),
   book: () => newBook(b => go('#/n/' + b.id)),
-  space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('book', 'book-open', t('bk.new'))}${row('graph', 'graph', t('graph'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
-    act: { book: () => shut(() => actions.book()), today: () => shut(today), templates: () => shut(() => go('#/templates')), graph: () => shut(() => { freshGraph(); go('#/graph'); }), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
-  }),
+  space: () => menu(prefs.space || 'Notti', [['templates', 'squares-four', 'templates'], ['graph', 'graph', 'graph'], ['import', 'upload-simple', 'importPages']], [['settings', 'gear-six', 'settings'], ['trash', 'trash', 'trash'], ['help', 'lightbulb', 'help']]),
+  privMenu: () => menu(t('private'), [['templates', 'squares-four', 'templates'], ['import', 'upload-simple', 'importPages'], ['trash', 'trash', 'trash']]),
   fold: b => { flip(prefs.closed, b.dataset.id); render(); },
   toggle: b => { flip(prefs.open, b.dataset.id); render(); },
   sub: b => create({ parent: b.dataset.id }),
   pageMenu: b => noteMenu(notes.get(b.dataset.id)),
 };
+function menu(title, ...groups) {
+  const to = hash => () => shut(() => go(hash));
+  layer(`<h1>${esc(title)}</h1>${groups.map(g => group(g.map(([k, icon, label]) => row(k, icon, t(label))).join(''))).join('')}`, {
+    act: { templates: to('#/templates'), graph: () => shut(() => { freshGraph(); go('#/graph'); }), import: () => shut(() => importPick(render)), settings: to('#/settings'), trash: to('#/trash'), help: to('#/settings/help') },
+  });
+}
 function flip(list, x) { const i = list.indexOf(x); if (i < 0) list.push(x); else list.splice(i, 1); st.savePrefs(); }
 function today() {
   const day = localDay(), n = st.alive().find(x => x.day === day);
@@ -188,33 +161,36 @@ function mentions(n, name) {
 const pageIcon = n => n.icon ? `<i class="emo">${pic(n.icon)}</i>` : ic(n.db ? 'table' : st.isBlank(n) ? 'file' : 'file-text', 21);
 const listed = () => st.alive().filter(n => !st.isBlank(n) || n.starter || st.parentOf(n));
 const spaceMark = () => (prefs.spaceIcon ? `<i class="emo">${pic(prefs.spaceIcon)}</i>` : '<img src="logo/symbol-ink.svg" alt="">');
-const tabs = () => `<header class="top"><button class="space" data-a="space" aria-label="${t('workspace')}">${spaceMark()}${prefs.space ? `<b>${esc(prefs.space)}</b>` : ''}</button>${route()[0] === 'inbox' ? btn('home', 'house', t('home'), 'tab', 23) : btn('inbox', 'tray', t('inbox'), 'tab', 23)}</header>`;
-function treeRow(n, seen, parents) {
-  const has = !n.db && parents.has(n.id), open = has && prefs.open.includes(n.id) && !seen.has(n.id), name = titleOf(n), here = route()[0] === 'n' && route()[1] === n.id;
-  const kids = open ? st.childrenOf(n.id) : []; // rows show in their database, not in the tree
-  return `<li><div class="tr" data-key="${n.id}" ${here ? 'aria-current="page"' : ''}>${has ? btn('toggle', open ? 'caret-down' : 'caret-right', t('expand', { t: name }), 'tg', 17, `data-id="${n.id}" aria-expanded="${open}"`) : '<i class="tg"></i>'}<a href="#/n/${n.id}">${pageIcon(n)}<span>${esc(name)}</span></a>${btn('pageMenu', 'dots-three', t('pageOptions', { t: name }), '', 21, `data-id="${n.id}"`)}${btn('sub', 'plus', t('addInside', { t: name }), '', 19, `data-id="${n.id}"`)}</div>${kids.length ? `<ul>${kids.map(x => treeRow(x, new Set([...seen, n.id]), parents)).join('')}</ul>` : ''}</li>`;
+const tabs = () => {
+  const here = route()[0] || '';
+  const tab = (a, icon, label, on) => btn(a, icon, t(label), 'tab', 23, on ? 'aria-current="page"' : '');
+  return `<header class="top"><button class="space" data-a="space" aria-label="${t('workspace')}">${spaceMark()}</button>${tab('home', 'house', 'home', !here)}${tab('today', 'calendar-blank', 'today')}${tab('shelf', 'book-open', 'books', here === 'books')}</header>`;
+};
+function treeRow(n, seen) {
+  const open = prefs.open.includes(n.id) && !seen.has(n.id), name = titleOf(n), here = route()[0] === 'n' && route()[1] === n.id;
+  const kids = open ? st.childrenOf(n.id) : []; // a database shows its rows here too
+  return `<li><div class="tr" data-key="${n.id}" ${here ? 'aria-current="page"' : ''}>${btn('toggle', open ? 'caret-down' : 'caret-right', t('expand', { t: name }), 'tg', 17, `data-id="${n.id}" aria-expanded="${open}"`)}<a href="#/n/${n.id}">${pageIcon(n)}<span>${esc(name)}</span></a>${btn('pageMenu', 'dots-three', t('pageOptions', { t: name }), '', 21, `data-id="${n.id}"`)}${btn('sub', 'plus', t('addInside', { t: name }), '', 19, `data-id="${n.id}"`)}</div>${kids.length ? `<ul>${kids.map(x => treeRow(x, new Set([...seen, n.id]))).join('')}</ul>` : open ? `<p class="nokid">${t('noInside')}</p>` : ''}</li>`;
 }
 function section(key, inner, extra = '') {
   const shut_ = prefs.closed.includes(key);
   return `<section class="sec s-${key}"><header data-key="head"><button class="st" data-a="fold" data-id="${key}" aria-expanded="${!shut_}">${t(key)}${ic(shut_ ? 'caret-right' : 'caret-down', 14)}</button>${extra}</header>${shut_ ? '' : inner}</section>`;
 }
 function sections() {
-  const all = listed(), parents = new Set(all.map(n => st.parentOf(n)?.id)), tree = list => `<ul class="tree">${list.map(n => treeRow(n, new Set(), parents)).join('')}</ul>`;
+  const all = listed(), tree = list => `<ul class="tree">${list.map(n => treeRow(n, new Set())).join('')}</ul>`;
   const favs = all.filter(n => n.pin).sort((a, b) => a.created - b.created), roots = all.filter(n => !st.parentOf(n)).sort((a, b) => a.created - b.created);
   return (favs.length ? section('favorites', tree(favs)) : '')
-    + section('private', roots.length ? tree(roots) : '');
+    + section('private', roots.length ? tree(roots) : '', `<span class="acts">${btn('privMenu', 'dots-three', t('privOptions'), '', 21)}${btn('new', 'plus', t('addPage'), '', 19)}</span>`);
 }
 const TONES = Object.values(GROUPS);
 const tone = id => TONES[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length]; // a page keeps its colour
-const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}" data-key="${n.id}"><span class="cv" data-tone="${tone(n.id)}">${n.cover ? art(n.cover) : ''}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
+const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}" data-key="${n.id}"><span class="cv">${n.cover ? art(n.cover) : ''}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
 
 function homeScreen() {
-  const recents = listed().sort((a, b) => b.updated - a.updated).slice(0, 10);
+  const recents = listed().filter(n => !(n.starter && n.parent)).sort((a, b) => b.updated - a.updated).slice(0, 10);
   if (!prefs.since) { prefs.since = localDay(); st.savePrefs(); }
   const late = prefs.remind && recents.length && daysBetween(prefs.backedUp || prefs.since, localDay()) >= 7;
   const nudge = late ? `<a class="row nudge" data-key="nudge" href="#/settings/files">${ic('download-simple', 20)}<span>${t('s.nudge')}</span>${ic('caret-right', 15)}</a>` : '';
-  const hello = `<h1 class="hi">${esc(greeting(''))}${prefs.name ? `, <span class="who">${esc(prefs.name)}</span>` : ''}</h1><p class="hdate">${esc(new Intl.DateTimeFormat(lang.now, { weekday: 'long', day: 'numeric', month: 'long' }).format())}</p>`;
-  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${hello}${nudge}${wideScreen.matches && books().length ? section('books', shelf()) : ''}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}`);
+  const html = parts(`<div class="scroll home">${tabs()}${nudge}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}${sections()}</div>${dock()}`);
   st.showFiles(html);
   // Home stays in memory: coming back changes only the rows that are different.
   if (wideScreen.matches) { app.innerHTML = shell(''); $('main').append(html); }
@@ -230,11 +206,8 @@ function homeScreen() {
   box.scrollTop = homeScroll;
   leave = () => { homeScroll = box.scrollTop; };
 }
-function inboxScreen() {
-  app.innerHTML = shell(`<div class="scroll home"><div class="phone">${tabs()}</div><div class="calm">${ic('check', 44)}<h1>${t('in.u')}</h1><p>${t('in.s')}</p></div></div>${dock()}`);
-}
 function booksScreen() {
-  app.innerHTML = shell(`<div class="scroll home"><h1 class="hi">${t('books')}</h1>${books().length ? shelf() : ''}<div class="first"><button class="cta" data-a="book">${t('bk.new')}</button></div></div>`);
+  app.innerHTML = shell(`<div class="scroll home">${tabs()}<h1 class="hi">${t('books')}</h1>${books().length ? shelf() : ''}<div class="first"><button class="cta" data-a="book">${t('bk.new')}</button></div></div>`);
   st.showFiles($('main'));
 }
 // A long press on a page opens its menu. A long press on New asks: page or book.
@@ -653,7 +626,7 @@ function trashScreen() {
 }
 
 // ---- Settings: a short list of topics. Each one opens its own page; a wide screen shows both side by side.
-wideScreen.onchange = () => { const x = $('aside'); if (x) x.innerHTML = side(); if (!route()[0] && prefs.intro) render(); if (route()[0] === 'settings' && !$('#layer').classList.contains('on')) render(); };
+wideScreen.onchange = () => { if (!route()[0] && prefs.intro) render(); if (route()[0] === 'settings' && !$('#layer').classList.contains('on')) render(); };
 const THEME_NAMES = { system: 'automatic', light: 'light', dark: 'dark' };
 const STEPS = ['s', 'm', 'l'];
 function settingsScreen(id) {
@@ -785,16 +758,39 @@ async function saveBackup() {
 // ---- After the introduction: Home builds itself from the answers, one part at a time
 function welcome() {
   const d = depth();
-  const show = () => {
+  const show = async () => {
+    await seedStarters();
     render();
     const box = $('.home');
     if (!box || !listed().length) return; // another screen already, or a blank start: nothing to announce
-    $('.hi')?.insertAdjacentHTML('afterend', `<p class="rdy">${t('ready')}</p>`);
-    cascade([...box.querySelectorAll('.hi,.rdy,[data-key]')].filter(x => x.offsetWidth), { y: 18, step: 40, wait: 300 });
+    cascade([...box.querySelectorAll('.top,[data-key]')].filter(x => x.offsetWidth), { y: 18, step: 40, wait: 300 });
   };
   if (!d) return show();
   welcome.then = show;
   history.go(-d);
+}
+
+// ---- The first pages. Their ids are fixed, so two devices that sync make one set, not two.
+async function seedStarters() {
+  if (!prefs.intro || prefs.starters) return;
+  prefs.starters = true;
+  const at = lang.now === 'id' ? 1 : 0, now = Date.now();
+  // A page that was touched is not a starter any more; an untouched one gives way to the synced copy.
+  const make = (id, order, x) => st.notes.has(id) ? null : st.newNote({ id, starter: true, created: now + order, updated: now - order, ...x });
+  const welcomePage = make('start-welcome', 0, { title: t('start.welcome'), icon: 'hand-waving', blocks: blocksOf(STARTER_LINES[at], 'blue') });
+  const todo = make('start-todo', 1, {});
+  const blank = make('start-page', 2, {});
+  if (todo) {
+    makeDatabase(todo, 'tasks');
+    Object.assign(todo, { title: t('start.todo'), icon: 'check-circle' });
+    const status = todo.db.props.find(p => p.type === 'status');
+    await Promise.all(STARTER_TASKS.map((name, i) => {
+      const r = st.newNote({ id: `start-todo-${i}`, parent: todo.id, title: name[at], vals: { [status.id]: status.options[0].id }, starter: true, created: now - 100 + i, updated: now - 100 + i });
+      return st.saveNote(r);
+    }));
+  }
+  await Promise.all([welcomePage, todo, blank].filter(Boolean).map(n => st.saveNote(n)));
+  await st.savePrefs();
 }
 
 // ---- Sync
@@ -839,6 +835,7 @@ st.events.failed = () => toast(t('noSave'));
   paint();
   const fresh = !location.hash; // a new start, not a reload of one screen
   await splash(fresh);
+  await seedStarters();
   history.replaceState({ n: 0, i: prefs.ob?.step }, '', location.hash || '#/');
   render();
   if (fresh && prefs.intro && prefs.start === 'last' && st.live(prefs.last)) go('#/n/' + prefs.last);

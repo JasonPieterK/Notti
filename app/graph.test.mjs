@@ -30,8 +30,9 @@ const label = () => p.locator('#app .gbox canvas').getAttribute('aria-label');
 const picture = () => p.evaluate(() => { let n = 0; for (const c of document.querySelector('#app .gbox canvas').toDataURL()) n = (n * 31 + c.charCodeAt(0)) | 0; return n; }); // a short number for what is drawn
 try {
   await step('an empty graph says what it is for', async () => {
-    await p.goto(url); await tap('Get started'); await tap('Skip'); await p.locator('.home .hi').waitFor();
-    await tap('Workspace menu'); await p.locator('.sheet').getByText('Graph', { exact: true }).click(); await p.getByText('Your pages show here as dots').waitFor(); await p.waitForTimeout(400); await shot('g0-empty');
+    await p.goto(url); await tap('Get started'); await tap('Skip'); await p.locator('.home .top').waitFor(); await p.waitForTimeout(500);
+    await p.evaluate(async () => { const st = await import('./store.js'); for (const n of [...st.notes.values()]) await st.erase(n.id); }); // without the starter pages
+    await p.reload(); await tap('Workspace menu'); await p.locator('.sheet').getByText('Graph', { exact: true }).click(); await p.getByText('Your pages show here as dots').waitFor(); await p.waitForTimeout(400); await shot('g0-empty');
   });
   await step('pages and lines', async () => {
     await p.evaluate(async () => {
