@@ -41,13 +41,19 @@ async function keepSession(d) {
   session = { access: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000, user: d.user.id, email: d.user.email };
   await st.kvPut('session', session);
 }
-async function call(path, options) {
+async function call(path, options, retried) {
   if (!session) throw Error('signed out');
   if (session.expires < Date.now() + 60000) {
     try { await keepSession(await (await send('/auth/v1/token?grant_type=refresh_token', { method: 'POST', json: { refresh_token: session.refresh } })).json()); }
     catch (e) { if (e.status === 400 || e.status === 401) await signOut(); throw e; }
   }
-  return send(path, { ...options, token: session.access });
+  try { return await send(path, { ...options, token: session.access }); }
+  catch (e) {
+    // Ended from elsewhere (a password reset): asking for a new token finds out, and signs out.
+    if (e.status !== 401 || retried || !session) throw e;
+    session.expires = 0;
+    return call(path, options, true);
+  }
 }
 
 // ---- Sign in, password, sign out
