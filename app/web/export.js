@@ -27,13 +27,19 @@ async function collect(list, taken, assets) {
 const markdown = (n, assets, up = '') => toMarkdown(n, { get: live, titleOf, asset: id => (assets.has(id) ? `${up}files/${assets.get(id).name}` : '') });
 const save = (parts, name, type) => download(new Blob(parts, { type }), name);
 
+/** Pages as one Markdown file, or a zip when they hold files. */
+export async function markdownOf(list) {
+  const assets = new Map(), taken = new Set();
+  for (const n of list) await collect(filesIn(n), taken, assets);
+  const text = list.map(n => markdown(n, assets)).join('\n\n---\n\n');
+  if (!assets.size) return { blob: new Blob([text], { type: 'text/markdown' }), type: 'text/markdown', ext: 'md' };
+  const name = `${fileName(titleOf(list[0]))}.md`;
+  return { blob: new Blob(zip([{ name, bytes: text }, ...[...assets.values()].map(a => ({ name: `files/${a.name}`, bytes: a.bytes }))]), { type: 'application/zip' }), type: 'application/zip', ext: 'zip' };
+}
 export async function exportMarkdown(n) {
   if (n.whole) n = { ...n, blocks: n.blocks.slice(1) }; // the title is written from the page's name
-  const assets = new Map();
-  await collect(filesIn(n), new Set(), assets);
-  const name = fileName(titleOf(n));
-  if (!assets.size) return save([markdown(n, assets)], `${name}.md`, 'text/markdown');
-  await save(zip([{ name: `${name}.md`, bytes: markdown(n, assets) }, ...[...assets.values()].map(a => ({ name: `files/${a.name}`, bytes: a.bytes }))]), `${name}.zip`, 'application/zip');
+  const x = await markdownOf([n]);
+  await download(x.blob, `${fileName(titleOf(n))}.${x.ext}`);
 }
 export const exportDocx = n => save(docx(n.blocks, st.prefs.paper), `${fileName(titleOf(n))}.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 export const exportCsv = n => save(['\ufeff', dbToCsv(n, st.childrenOf(n.id), ctxOf(n))], `${fileName(titleOf(n))}.csv`, 'text/csv');

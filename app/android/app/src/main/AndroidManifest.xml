@@ -32,5 +32,7 @@
                 <data android:scheme="notti" android:host="auth" />
             </intent-filter>
         </activity>
+        <!-- Lets the app that was picked in Share read that one file. -->
+        <provider android:name=".ShareProvider" android:authorities="${applicationId}.share" android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

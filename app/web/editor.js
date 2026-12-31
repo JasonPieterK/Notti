@@ -602,9 +602,40 @@ export function editor(root, bar, note, { changed, go, pickEmoji, database, lock
     else if (block() && block().contains(s.focusNode)) { const r = s.getRangeAt(0), x = document.createElement('mark'); x.append(r.extractContents()); r.insertNode(x); s.selectAllChildren(x); }
     soon();
   }
+  /** One searchable list: the last used blocks, then the groups. Half the screen; a drag up shows the rest. */
   function sheetAdd() {
-    const common = ['text', 'h', 'todo', 'ul', 'photo', 'audio', 'table', 'page'], grid = list => `<div class="grid2">${list.map(([k, i]) => wide(k, i, k)).join('')}</div>`;
-    layer(`<h1>${t('add')}</h1>${grid(common.map(k => items.find(x => x[0] === k)).filter(Boolean))}${wide('all', 'dots-three', 'allBlocks').replace('class="row"', 'class="row more_"')}<div class="allb" hidden>${GROUPS.map(([g, list]) => { const rest = list.filter(([k]) => !common.includes(k)); return rest.length ? `<h2>${t(g)}</h2>${grid(rest)}` : ''; }).join('')}</div>`, { act: { ...Object.fromEntries(items.map(([k]) => [k, () => shut(add[k])])), all: b => { b.nextElementSibling.hidden = false; b.remove(); } } });
+    const have = k => items.find(x => x[0] === k), heads = ['h', 'h2', 'h3'], folds = { h: 'th', h2: 'th2', h3: 'th3' };
+    let fold = false;
+    const line = ([k, i]) => `<button class="ad" data-l="add" data-id="${k}">${ic(i, 22)}<b>${t(k)}</b><small>${t(k + '.d')}</small></button>`;
+    const headRow = `<div class="hds" role="group" aria-label="${t('headings')}">${heads.map((k, i) => `<button data-l="head" data-id="${k}" aria-label="${t(k)}">H${i + 1}</button>`).join('')}<button class="fsw" data-l="fold" aria-pressed="false">${ic('caret-right', 17)}<span>${t('foldable')}</span></button></div>`;
+    const GROUPED = [['g.text', ['text', 'heads', 'quote', 'callout', 'code', 'eq']], ['g.lists', ['todo', 'ul', 'ol', 'toggle']], ['media', ['photo', 'ocr', 'video', 'audio', 'file', 'web', 'draw']], ['g.page', ['page', 'link', 'db', 'dbpage', 'table', 'toc', 'hr']]];
+    let recent = [];
+    try { recent = JSON.parse(localStorage.getItem('notti-recent')) || []; } catch {}
+    recent = [...new Set([...recent, 'text', 'todo', 'photo', 'table'])].filter(have).slice(0, 4);
+    const groups = () => `<h2>${t('recents')}</h2>${recent.map(k => line(have(k))).join('')}${GROUPED.map(([g, keys]) => `<h2>${t(g)}</h2>${keys.map(k => (k === 'heads' ? headRow : have(k) ? line(have(k)) : '')).join('')}`).join('')}`;
+    const found = q => items.filter(([k]) => `${t(k)} ${t(k + '.d')}`.toLowerCase().includes(q)).map(line).join('') || `<p>${t('noMatch')}</p>`;
+    const run = k => {
+      try { localStorage.setItem('notti-recent', JSON.stringify([k, ...recent.filter(x => x !== k)])); } catch {}
+      shut(add[k]);
+    };
+    layer(`<h1>${t('add')}</h1><input class="field" type="search" enterkeyhint="go" autocomplete="off" aria-label="${t('findBlock')}" placeholder="${t('findBlock')}"><div class="ads">${groups()}</div>`, {
+      act: {
+        add: b => run(b.dataset.id),
+        head: b => run(fold ? folds[b.dataset.id] : b.dataset.id),
+        fold: b => { fold = !fold; b.setAttribute('aria-pressed', fold); },
+      },
+      ready: box => {
+        box.classList.add('half');
+        const input = $('input', box), list = $('.ads', box), tall = () => box.classList.add('tall');
+        let y = null;
+        box.addEventListener('touchstart', e => { y = e.touches[0].clientY; }, { passive: true });
+        box.addEventListener('touchmove', e => { if (y !== null && y - e.touches[0].clientY > 24) tall(); }, { passive: true });
+        box.addEventListener('wheel', e => { if (e.deltaY > 0) tall(); }, { passive: true });
+        input.onfocus = tall;
+        input.oninput = () => { const q = input.value.trim().toLowerCase(); fold = false; list.innerHTML = q ? found(q) : groups(); };
+        input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('.ad', list)?.click(); } };
+      },
+    });
   }
   function sheetStyle() {
     const s = getSelection(), r = s.rangeCount && root.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null, now = target()?.dataset.t;

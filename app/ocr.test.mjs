@@ -27,9 +27,8 @@ p.on('pageerror', e => problems.push(e.stack)); p.on('console', m => m.type() ==
 const tap = name => p.getByRole('button', { name, exact: true }).click();
 const pick = async () => {
   await p.locator('.bar').getByRole('button', { name: 'Add to this note', exact: true }).click();
-  await p.locator('.sheet [data-l=all]').click();
   const chooser = p.waitForEvent('filechooser');
-  await p.locator('.sheet').getByText('Text from photo', { exact: true }).click();
+  await p.locator('.sheet').getByText('Text from photo', { exact: true }).first().click();
   await (await chooser).setFiles(new URL('art/cat.webp', root).pathname);
 };
 const body = () => p.locator('.body > .b').evaluateAll(l => l.map(b => b.innerText.trim()).filter(Boolean));

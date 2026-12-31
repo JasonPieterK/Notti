@@ -1,11 +1,12 @@
 import { pic, picUrl, iconName, findIcons } from './icons.js';
 import { t, count, lang, setLang } from './i18n.js';
 import * as st from './store.js';
-import { $, ic, loadIcons, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile, choice, pickSheet, holdSheet, typeSheet } from './ui.js';
+import { $, ic, loadIcons, layer, shut, closedByBack, toast, row, confirmSheet, askText, localDay, when, pickFile, download, send, choice, pickSheet, holdSheet, typeSheet } from './ui.js';
 import { editor, shrink } from './editor.js';
 import { drawing } from './draw.js';
 import { databaseView, rowProps, chooseKind, makeDatabase, fillRows, sampleTable } from './dbview.js';
 import { GROUPS, TEMPLATES, STARTER_LINES, STARTER_TASKS, blocksOf, templateOf, forYou } from './templates.js';
+import { shareFile, plainText, formats } from './share.js';
 import { AFTER, quiet, leaving, arrive, marks, glide, cascade } from './motion.js';
 import { cut, follow } from './long.js';
 import { morph, parts } from './morph.js';
@@ -300,11 +301,29 @@ function noteScreen(n) {
   if (document.fonts.status !== 'loaded') document.fonts.ready.then(() => title.isConnected && size());
   addEventListener('resize', size);
 }
-async function share(n) {
+/** Notti's own share sheet: what to send, in which form, then Share or Save. The phone's sheet comes only to pick the app. */
+const pick = { format: 'pdf', photos: true, inside: true };
+function share(n) {
   ed?.flush();
-  const text = st.asText(n);
-  if (window.Android) return Android.share(titleOf(n), text);
-  try { if (navigator.share) await navigator.share({ title: titleOf(n), text }); else { await navigator.clipboard.writeText(text); toast(t('copied')); } } catch (e) { if (e.name !== 'AbortError') toast(t('failed')); }
+  const kids = !n.db && st.childrenOf(n.id).length, hasPhotos = [n, ...st.inside(n.id)].some(x => x.blocks.some(b => b.t === 'photo'));
+  const sw = (k, icon, label) => choice(`data-l="opt" data-id="${k}"`, icon, t(label), { on: pick[k], mark: 'sw' });
+  const opts = () => ({ photos: pick.photos, inside: pick.inside });
+  let busy = false;
+  const make = async run => {
+    if (busy) return;
+    busy = true;
+    try { await run(await shareFile(n, pick.format, opts())); } catch (e) { if (e.name !== 'AbortError') { console.error(e); toast(t('failed')); } }
+    busy = false;
+  };
+  layer(`<h1>${t('share')}</h1><div class="sprev" data-tone="${tone(n.id)}"><span class="mini" aria-hidden="true"><span class="body">${n.db ? '' : pageHtml(n.blocks.slice(0, 6))}</span></span><b>${pageIcon(n)}<span>${esc(titleOf(n))}</span></b></div><div class="fmts" role="group" aria-label="${t('format')}">${formats().map(([k, name]) => `<button data-l="format" data-id="${k}" aria-pressed="${pick.format === k}">${name}</button>`).join('')}</div><div class="ch">${hasPhotos ? sw('photos', 'image', 'withPhotos') : ''}${kids ? sw('inside', 'file-plus', 'withInside') : ''}</div><button class="cta wide" data-l="send">${t('share')}</button><div class="two_">${row('keep', 'download-simple', t('savePhone'))}${row('copy', 'clipboard', t('copyText'))}</div>`, {
+    act: {
+      format: b => { pick.format = b.dataset.id; press(b); },
+      opt: b => { const k = b.dataset.id; pick[k] = !pick[k]; b.setAttribute('aria-pressed', pick[k]); },
+      send: () => make(f => send(f, titleOf(n))),
+      keep: () => make(f => download(f.blob, f.name)),
+      copy: () => navigator.clipboard.writeText(plainText(n, opts())).then(() => toast(t('copied')), () => toast(t('failed'))),
+    },
+  });
 }
 // ---- Page menu
 const group = rows => `<div class="group">${rows}</div>`;
