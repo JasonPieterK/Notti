@@ -57,7 +57,8 @@ async function device() {
   const p = await ctx.newPage();
   p.on('pageerror', e => problems.push(e.stack));
   await p.goto(url);
-  await tap(p, 'Get started'); await tap(p, 'Skip');
+  await tap(p, 'Get started'); await tap(p, 'Skip'); await p.locator('.home .top').waitFor(); await p.waitForTimeout(500);
+  await p.evaluate(async () => { const st = await import('./store.js'); for (const n of [...st.notes.values()]) await st.erase(n.id); }); // the counts here are without the starter pages
   return p;
 }
 const tap = (p, name) => p.getByRole('button', { name, exact: true }).click();

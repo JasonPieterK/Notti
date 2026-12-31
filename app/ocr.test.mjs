@@ -37,7 +37,7 @@ try {
   await p.goto(`http://localhost:${server.address().port}/`);
   await tap('Get started');
   await tap('Skip');
-  await p.locator('.home .hi').waitFor();
+  await p.locator('.home .top').waitFor();
   await p.goto(p.url().split('#')[0] + '#/'); await p.reload();
   await p.locator('.dock').getByRole('button', { name: 'New page' }).click(); // a new, empty page
   await p.locator('.title').waitFor();

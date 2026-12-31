@@ -77,6 +77,11 @@ export const TEMPLATES = [
     ['# Why it is good', '- ', '# What could stop it', '- ', '# First small step', '[] ', '# More ideas', '- '],
     ['# Kenapa ini bagus', '- ', '# Apa yang bisa menghambat', '- ', '# Langkah kecil pertama', '[] ', '# Ide lain', '- ']] },
 ];
+// The pages a new person finds on Home.
+export const STARTER_LINES = [
+  ['Good to have you here. Try these:', '[] Tap this box to tick it', '[] Type / on an empty line to add things', '[] Press the pencil at the bottom for a new page', '# Good to know', '- All your pages are under Private on Home. The arrow opens the pages inside.', '- Notti works offline. Your pages stay on this device unless you turn on sync.'],
+  ['Senang kamu di sini. Coba ini:', '[] Ketuk kotak ini untuk mencentang', '[] Ketik / di baris kosong untuk menambah sesuatu', '[] Ketuk pensil di bawah untuk halaman baru', '# Perlu diketahui', '- Semua halamanmu ada di bawah Pribadi di Beranda. Panah membuka halaman di dalamnya.', '- Notti bisa tanpa internet. Halamanmu tetap di perangkat ini kecuali sinkronisasi dinyalakan.']];
+export const STARTER_TASKS = [['Write my first note', 'Tulis catatan pertamaku'], ['Add something to this list', 'Tambahkan sesuatu ke daftar ini'], ['Tick a task when it is done', 'Centang tugas yang sudah selesai']];
 export const templateOf = id => TEMPLATES.find(x => x.id === id);
 
 const KINDS = { '#': 'h', '[]': 'todo', '[x]': 'todo', '-': 'ul', 1: 'ol', '>': 'toggle', '!': 'callout' };

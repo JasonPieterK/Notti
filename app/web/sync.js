@@ -239,7 +239,7 @@ function apply({ id, seq, note }, saves, changed) {
   const local = st.notes.get(id), known = state.known[id];
   // Seen already, such as our own write coming back. A page deleted here since then must stay deleted.
   if (known && known[0] >= seq) return;
-  const edited = local && !skip(local) && (!known || hash(local) !== known[1]);
+  const edited = local && !skip(local) && !(local.starter && !known) && (!known || hash(local) !== known[1]);
   if (note === null) {
     // Erased on another device. It waits in Trash here, and is not sent back.
     if (local && !edited) { local.kept = true; local.deleted ||= Date.now(); saves.push(st.saveNote(local)); changed.push(id); }

@@ -13,7 +13,7 @@ export const notes = new Map();
 export const ACCENTS = ['', 'tomato', 'egg', 'leaf', 'sky', 'plum', 'berry'];
 export const FONTS = ['', 'serif', 'mono'];
 // `folders` is only read to turn the folders of version 0.1 into pages.
-export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, writes: [], name: '', photo: '', space: '', spaceIcon: '', dates: 'auto', textSize: 'm', start: 'home', last: '', accent: '', uses: [], graph: {}, intro: false, tip: false, ob: null,
+export const prefs = { lang: '', theme: 'system', folders: [], open: [], closed: [], week: 0, writes: [], name: '', photo: '', space: '', spaceIcon: '', dates: 'auto', textSize: 'm', start: 'home', last: '', accent: '', uses: [], graph: {}, intro: false, tip: false, ob: null, starters: false,
   kind: 'fiction', goal: 60000, spell: true, font: '', width: 'm', lead: 'm', author: '', paper: 'a4', onlyDone: false, remind: true, backedUp: '', since: '', keep: true, install: '' };
 export const events = { failed: () => {}, saved: () => {} };
 // Making a date writer is slow, so each one is made once. A phone can change its time zone while the app is in the background.
@@ -198,7 +198,7 @@ export function asText(n) {
   };
   return [n.title, '', ...n.blocks.map((b, i) => '  '.repeat(b.i || 0) + line(b, nums[i]))].join('\n').trim();
 }
-export const titleOf = n => n ? n.title.trim() || plain(n).split('\n')[0].slice(0, 80) || t('untitled') : t('untitled');
+export const titleOf = n => n ? n.title.trim() || plain(n).split('\n')[0].slice(0, 80) || t(n.starter ? 'new' : 'untitled') : t('untitled');
 export const tagsOf = n => [...new Set([...plain({ blocks: n.blocks.filter(b => !['code', 'eq', 'web', 'file'].includes(b.t) && (b.t === 'table' || (b.h || b.cap || '').includes('#'))) }).matchAll(/(?:^|\s)#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu)].map(m => m[1].toLowerCase()))];
 export const alive = () => [...notes.values()].filter(n => !n.deleted && !n.tpl);
 export const live = id => { const n = notes.get(id); return n && !n.deleted ? n : null; };

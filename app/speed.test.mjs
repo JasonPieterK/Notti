@@ -43,13 +43,13 @@ const click = sel => p.evaluate(s => document.querySelector(s).click(), sel); //
 const text = (sel, x) => p.evaluate(([s, x]) => [...document.querySelectorAll(s)].find(e => e.innerText.trim() === x || e.getAttribute('aria-label') === x).click(), [sel, x]);
 const PARTS = {
   1: async () => {
-    await open(''); await measure('Home: scroll', () => swipe(0, -400)); await p.evaluate(() => { document.querySelector('#home .scroll').scrollTop = 0; }); await measure('Home: fold a page', () => click('.phone .tr .tg')); await measure('Home: open a page', () => text('.phone .tr a', '📄\nLong page').catch(() => click('.phone .tr a')));
+    await open(''); await measure('Home: scroll', () => swipe(0, -400)); await p.evaluate(() => { document.querySelector('#home .scroll').scrollTop = 0; }); await measure('Home: fold a page', () => click('.home .tr .tg')); await measure('Home: open a page', () => text('.home .tr a', '📄\nLong page').catch(() => click('.home .tr a')));
     await measure('Page: back', () => p.evaluate(() => history.back()));
     await open('n/long'); await measure('Page: scroll', () => swipe(0, -400)); await measure('Page: menu', () => text('.nav button', 'More')); await measure('Page: menu closes', () => p.evaluate(() => history.back()));
     await p.locator('.body .b').nth(3).click(); await measure('Page: typing', () => p.keyboard.type('some words to test the speed', { delay: 40 }), 200);
     await measure('Page: tick a to-do', async () => { const b = await p.locator('.b[data-t=todo]').nth(1).boundingBox(); await p.touchscreen.tap(b.x + 11, b.y + 14); });
-    await open(''); await measure('New page', () => click('.dock .make')); await open(''); await measure('Workspace menu', () => click('.phone .space'));
-    await open('inbox'); await measure('Inbox to Home', () => click('#rail [data-a=home]'));
+    await open(''); await measure('New page', () => click('.dock .make')); await open(''); await measure('Workspace menu', () => click('.top .space'));
+    await open('books'); await measure('Books to Home', () => click('#screen [data-a=home]'));
   },
   2: async () => {
     await open('n/db'); await measure('Database: scroll', () => swipe(0, -400)); await measure('Database: scroll sideways', () => swipe(-250, 0, [320, 500]));
@@ -85,7 +85,7 @@ const PARTS = {
   },
 };
 try {
-  await p.goto(url); await tap('Get started'); await tap('Skip'); await p.locator('.home .hi').waitFor();
+  await p.goto(url); await tap('Get started'); await tap('Skip'); await p.locator('.home .top').waitFor();
   // A person who uses Notti a lot: 200 pages, a long page, a database with 200 rows.
   await p.evaluate(async () => {
     const st = await import('./store.js'), { makeDatabase, newRow } = await import('./dbview.js'), all = [], covers = ['trip', 'plant', 'cat', 'rain', 'recipe', 'study', 'idea', 'shopping'];

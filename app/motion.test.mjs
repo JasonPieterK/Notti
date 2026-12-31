@@ -31,16 +31,16 @@ try {
   });
   await step('introduction and Home builds itself', async () => {
     await tap('Get started'); await p.locator('.nm').fill('Mia'); await tap('Continue'); for (const id of ['book', 'todo', 'system', 'home']) { await p.locator(`.pick[data-id=${id}]`).click(); await tap('Continue'); } await p.locator('.bt').fill('Salt'); await tap('Continue'); await tap('Create book');
-    await p.locator('.rdy').waitFor(); await p.waitForTimeout(550); await shot('m4-born-half'); await p.waitForTimeout(1300); await shot('m5-born');
+    await p.locator('.home .top').waitFor(); await p.waitForTimeout(550); await shot('m4-born-half'); await p.waitForTimeout(1300); await shot('m5-born');
     assert.equal(await p.evaluate(() => [...document.querySelectorAll('.home [data-key]')].filter(x => x.offsetWidth && getComputedStyle(x).opacity !== '1').length), 0);
   });
   await step('pages slide, both ways', async () => {
-    const m = await moving('.phone .tr a'); assert.ok(m.all >= 2 && m.ghosts === 0, JSON.stringify(m)); // Home itself moves, no copy await p.waitForTimeout(120); await shot('m6-forward'); await p.waitForTimeout(500); assert.equal(await ghosts(), 0);
+    const m = await moving('.home .tr a'); assert.ok(m.all >= 2 && m.ghosts === 0, JSON.stringify(m)); // Home itself moves, no copy await p.waitForTimeout(120); await shot('m6-forward'); await p.waitForTimeout(500); assert.equal(await ghosts(), 0);
     await p.evaluate(() => history.back()); await p.locator('.ghost').waitFor({ state: 'attached' }); await p.waitForTimeout(60); await shot('m7-back'); await p.waitForTimeout(500); assert.equal(await ghosts(), 0); await p.locator('.home').waitFor();
   });
   await step('list rows glide', async () => {
-    const m = await moving('.phone .tr .tg'); assert.ok(m.all >= 2 && m.ghosts >= 1, JSON.stringify(m)); await p.waitForTimeout(300); assert.equal(await ghosts(), 0);
-    const o = await moving('.phone .tr .tg'); assert.ok(o.all >= 2);
+    const m = await moving('.home .tr .tg'); assert.ok(m.all >= 2 && m.ghosts >= 1, JSON.stringify(m)); await p.waitForTimeout(300); assert.equal(await ghosts(), 0);
+    const o = await moving('.home .tr .tg'); assert.ok(o.all >= 2);
   });
   await step('a long page: leaving or typing during the slide loses nothing', async () => {
     await p.evaluate(async () => { const st = await import('./store.js'); await st.saveNote(st.newNote({ id: 'long', title: 'Long', blocks: Array.from({ length: 80 }, (_, i) => ({ t: 'text', h: 'Line ' + i })) })); });
