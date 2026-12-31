@@ -24,7 +24,9 @@ set_exception_handler(function ($e) {
     fail(500);
 });
 
-$config = ['data' => '', 'from' => '', 'allow' => [], 'quota' => 1024 * 1024 * 1024];
+$config = ['data' => '', 'from' => '', 'allow' => [], 'quota' => 1024 * 1024 * 1024,
+    'google_id' => '', 'google_secret' => '', 'github_id' => '', 'github_secret' => '',
+    'url' => '', 'web' => [], 'endpoints' => []];
 if (is_file(__DIR__ . '/config.php')) $config = array_merge($config, require __DIR__ . '/config.php');
 
 // ---- Data lives in the home folder, outside the website.
@@ -53,6 +55,13 @@ if (!$db->query("SELECT 1 FROM sqlite_master WHERE name = 'items'")->fetch()) {
         INSERT INTO counter SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM counter);
         CREATE TABLE IF NOT EXISTS items (user_id TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, deleted INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (user_id, id));
         CREATE INDEX IF NOT EXISTS items_seq ON items (user_id, seq);');
+}
+// Added with Google, GitHub and passwords. Older databases get these too.
+if (!$db->query("SELECT 1 FROM sqlite_master WHERE name = 'grants'")->fetch()) {
+    $db->exec('CREATE TABLE IF NOT EXISTS identities (provider TEXT NOT NULL, pid TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (provider, pid));
+        CREATE TABLE IF NOT EXISTS passwords (user_id TEXT PRIMARY KEY, hash TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS flows (state TEXT PRIMARY KEY, provider TEXT NOT NULL, verifier TEXT NOT NULL, challenge TEXT NOT NULL, back TEXT NOT NULL, expires INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS grants (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, challenge TEXT NOT NULL, expires INTEGER NOT NULL);');
 }
 function run(string $sql, array $args = []): PDOStatement
 {
@@ -125,10 +134,220 @@ function email(array $d): string
     return $e;
 }
 
+function allowed(string $email): bool
+{
+    global $config;
+    return !$config['allow'] || in_array($email, array_map('strtolower', $config['allow']), true);
+}
+/** Counts one more in the last hour for each name, or stops with 429 when one is full. */
+function limit(array $most)
+{
+    locked(function () use ($most) {
+        global $db;
+        $now = time();
+        run('DELETE FROM sends WHERE at < ?', [$now - 3600]);
+        foreach ($most as $who => $n) {
+            if ((int) run('SELECT COUNT(*) FROM sends WHERE who = ?', [$who])->fetchColumn() >= $n) {
+                $db->exec('ROLLBACK');
+                fail(429);
+            }
+            run('INSERT INTO sends VALUES (?, ?)', [$who, $now]);
+        }
+    });
+}
+function account(string $email): string
+{
+    run('INSERT OR IGNORE INTO users VALUES (?, ?)', [bin2hex(random_bytes(16)), $email]);
+    return run('SELECT id FROM users WHERE email = ?', [$email])->fetchColumn();
+}
+function tell(string $to, string $subject, string $body): bool
+{
+    global $config;
+    $host = preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['SERVER_NAME'] ?? 'localhost');
+    $from = $config['from'] !== '' ? $config['from'] : 'noreply@' . preg_replace('/^www\./', '', $host);
+    return mail($to, $subject, $body, "From: Notti <$from>\r\nContent-Type: text/plain; charset=utf-8");
+}
+
+// ---- Google and GitHub
+const NAMES = ['google' => 'Google', 'github' => 'GitHub'];
+function ready(string $p): bool
+{
+    global $config;
+    foreach (['_id', '_secret'] as $k) {
+        $v = (string) ($config[$p . $k] ?? '');
+        if ($v === '' || strpos($v, 'REPLACE_ME') === 0) return false;
+    }
+    return true;
+}
+function endpoint(string $name): string
+{
+    global $config;
+    $real = [
+        'google_auth' => 'https://accounts.google.com/o/oauth2/v2/auth',
+        'google_token' => 'https://oauth2.googleapis.com/token',
+        'github_auth' => 'https://github.com/login/oauth/authorize',
+        'github_token' => 'https://github.com/login/oauth/access_token',
+        'github_api' => 'https://api.github.com',
+    ];
+    return $config['endpoints'][$name] ?? $real[$name];
+}
+/** Where this server is, as registered with Google and GitHub. */
+function here(): string
+{
+    global $config;
+    if ($config['url'] !== '') return rtrim($config['url'], '/');
+    $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+    $path = preg_replace('~/auth/v1/.*$~', '', strtok($_SERVER['REQUEST_URI'], '?'));
+    return ($https ? 'https' : 'http') . '://' . $_SERVER['HTTP_HOST'] . $path;
+}
+/** The app, or a web copy named in config.php. Never anywhere else. */
+function mayReturn(string $to): bool
+{
+    global $config;
+    return $to === 'notti://auth' || in_array($to, $config['web'], true);
+}
+function base64url(string $bytes): string { return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '='); }
+function fetch(string $url, array $headers, ?string $form = null): array
+{
+    $headers[] = 'Accept: application/json';
+    $headers[] = 'User-Agent: Notti';
+    if (function_exists('curl_init')) {
+        $c = curl_init($url);
+        curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => $headers, CURLOPT_TIMEOUT => 15]);
+        if ($form !== null) curl_setopt($c, CURLOPT_POSTFIELDS, $form);
+        $raw = curl_exec($c);
+    } else {
+        if ($form !== null) $headers[] = 'Content-Type: application/x-www-form-urlencoded';
+        $raw = file_get_contents($url, false, stream_context_create(['http' => ['method' => $form === null ? 'GET' : 'POST', 'header' => $headers, 'content' => (string) $form, 'timeout' => 15]]));
+    }
+    $d = is_string($raw) ? json_decode($raw, true) : null;
+    if (!is_array($d) || isset($d['error'])) throw new RuntimeException('provider did not answer as expected: ' . $url);
+    return $d;
+}
+/** Who the provider says this is: [their id there, an email address the provider has checked or ''] */
+function profile(string $p, string $code, string $verifier): array
+{
+    global $config;
+    $form = ['client_id' => $config[$p . '_id'], 'client_secret' => $config[$p . '_secret'], 'code' => $code,
+        'redirect_uri' => here() . "/auth/v1/oauth/$p/callback", 'code_verifier' => $verifier];
+    if ($p === 'google') $form['grant_type'] = 'authorization_code';
+    $t = fetch(endpoint($p . '_token'), [], http_build_query($form, '', '&'));
+    if ($p === 'google') {
+        // Read straight from Google over TLS, so the signature is not checked again (OIDC Core 3.1.3.7).
+        $part = explode('.', (string) ($t['id_token'] ?? ''))[1] ?? '';
+        $c = json_decode((string) base64_decode(strtr($part, '-_', '+/')), true);
+        if (!is_array($c) || ($c['aud'] ?? '') !== $config['google_id'] || empty($c['sub'])
+            || !in_array($c['iss'] ?? '', ['https://accounts.google.com', 'accounts.google.com'], true)
+            || ($c['exp'] ?? 0) < time() - 300) throw new RuntimeException('bad id_token');
+        $checked = ($c['email_verified'] ?? false) === true || ($c['email_verified'] ?? '') === 'true';
+        return [(string) $c['sub'], $checked ? (string) ($c['email'] ?? '') : ''];
+    }
+    $auth = ['Authorization: Bearer ' . ($t['access_token'] ?? '')];
+    $user = fetch(endpoint('github_api') . '/user', $auth);
+    if (empty($user['id'])) throw new RuntimeException('no github user');
+    $email = '';
+    foreach (fetch(endpoint('github_api') . '/user/emails', $auth) as $e) {
+        if (empty($e['verified'])) continue;
+        if ($email === '' || !empty($e['primary'])) $email = (string) $e['email'];
+    }
+    return [(string) $user['id'], $email];
+}
+function back(string $to, array $q)
+{
+    header('Location: ' . $to . (strpos($to, '?') === false ? '?' : '&') . http_build_query($q, '', '&'), true, 302);
+    exit;
+}
+
 // ---- Sign in
+if ($route === 'GET auth/providers') {
+    $to = isset($_GET['to']) && is_string($_GET['to']) ? $_GET['to'] : '';
+    $ok = mayReturn($to);
+    reply(['google' => $ok && ready('google'), 'github' => $ok && ready('github'), 'password' => true]);
+}
+if (preg_match('~^GET auth/oauth/(google|github)(/callback)?$~D', $route, $o)) {
+    $p = $o[1];
+    $get = function (string $k): string { return isset($_GET[$k]) && is_string($_GET[$k]) ? $_GET[$k] : ''; };
+    if (!ready($p)) fail(404);
+    if (empty($o[2])) {
+        // The app keeps a secret and sends only its hash, so the code that comes back is useless to anyone else.
+        $to = $get('to');
+        if (!mayReturn($to) || !preg_match('/^[A-Za-z0-9_-]{43}$/D', $get('challenge'))) fail(400);
+        limit(['o:' . ($_SERVER['REMOTE_ADDR'] ?? '') => 40]);
+        $state = secret();
+        $verifier = secret();
+        run('DELETE FROM flows WHERE expires < ?', [time()]);
+        run('INSERT INTO flows VALUES (?, ?, ?, ?, ?, ?)', [hash('sha256', $state), $p, $verifier, $get('challenge'), $to, time() + 600]);
+        setcookie('notti_oauth', $state, 0, parse_url(here(), PHP_URL_PATH) ?: '/', '', strpos(here(), 'https:') === 0, true);
+        $q = ['client_id' => $config[$p . '_id'], 'redirect_uri' => here() . "/auth/v1/oauth/$p/callback", 'state' => $state,
+            'code_challenge' => base64url(hash('sha256', $verifier, true)), 'code_challenge_method' => 'S256'];
+        $q += $p === 'google' ? ['response_type' => 'code', 'scope' => 'openid email', 'prompt' => 'select_account'] : ['scope' => 'user:email'];
+        back(endpoint($p . '_auth'), $q);
+    }
+    $state = $get('state');
+    $flow = run('SELECT * FROM flows WHERE state = ? AND provider = ? AND expires > ?', [hash('sha256', $state), $p, time()])->fetch();
+    // Started in this same browser, and used once.
+    if (!$flow || !hash_equals($state, (string) ($_COOKIE['notti_oauth'] ?? ''))) {
+        header('Content-Type: text/plain; charset=utf-8');
+        http_response_code(400);
+        exit('This sign-in took too long or started in another browser. Go back to Notti and try again.');
+    }
+    run('DELETE FROM flows WHERE state = ?', [$flow['state']]);
+    $to = $flow['back'];
+    if ($get('code') === '') back($to, ['error' => 'cancelled']);
+    try {
+        list($pid, $email) = profile($p, $get('code'), $flow['verifier']);
+    } catch (Exception $e) {
+        error_log('notti: ' . $e->getMessage());
+        back($to, ['error' => 'failed']);
+    }
+    $email = strtolower(trim($email));
+    // Already linked stays the same account, even if the address at the provider changed.
+    $user = run('SELECT u.id, u.email FROM identities i JOIN users u ON u.id = i.user_id WHERE i.provider = ? AND i.pid = ?', [$p, $pid])->fetch();
+    if (!$user) {
+        // Linked by email only when the provider checked it, and only plain ASCII, so no look-alike matches.
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || preg_match('/[^\x21-\x7e]/', $email)) back($to, ['error' => 'noemail']);
+        if (!allowed($email)) back($to, ['error' => 'denied']);
+        $old = run('SELECT 1 FROM users WHERE email = ?', [$email])->fetchColumn();
+        $user = ['id' => account($email), 'email' => $email];
+        run('INSERT OR REPLACE INTO identities VALUES (?, ?, ?)', [$p, $pid, $user['id']]);
+        if ($old) tell($email, 'Notti: ' . NAMES[$p] . ' sign-in added', NAMES[$p] . " can now sign in to your Notti account.\n\nIf this was not you, sign in with an emailed code and change your password.\n");
+    }
+    if (!allowed($user['email'])) back($to, ['error' => 'denied']);
+    $code = secret();
+    run('DELETE FROM grants WHERE expires < ?', [time()]);
+    run('INSERT INTO grants VALUES (?, ?, ?, ?)', [hash('sha256', $code), $user['id'], $flow['challenge'], time() + 120]);
+    back($to, ['code' => $code]);
+}
+if ($route === 'POST auth/oauth/exchange') {
+    $d = input();
+    $code = hash('sha256', text($d, 'code', 100));
+    $verifier = text($d, 'verifier', 128);
+    $out = locked(function () use ($code, $verifier) {
+        $row = run('SELECT g.challenge, u.id, u.email FROM grants g JOIN users u ON u.id = g.user_id WHERE g.code = ? AND g.expires > ?', [$code, time()])->fetch();
+        // A wrong secret leaves the code in place for the app that has the right one.
+        if (!$row || !hash_equals($row['challenge'], base64url(hash('sha256', $verifier, true)))) return null;
+        run('DELETE FROM grants WHERE code = ?', [$code]);
+        return session($row['id'], $row['email']);
+    });
+    if (!$out) fail(403);
+    reply($out);
+}
+if ($route === 'POST auth/password') {
+    // What arrives is made from the password on the device. The password itself never does.
+    $d = input();
+    $email = email($d);
+    $proof = text($d, 'password', 100);
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+    limit(['pi:' . $ip => 30, 'pa:' . $email . ' ' . $ip => 10, 'p:' . $email => 100]);
+    $row = run('SELECT u.id, p.hash FROM users u JOIN passwords p ON p.user_id = u.id WHERE u.email = ?', [$email])->fetch();
+    // An unknown address costs the same time and gets the same answer.
+    $ok = password_verify($proof, $row ? $row['hash'] : '$2y$10$8iAEC6qsfsFaSQC5OyB/m.gVjEEMzbruZHrLPhkqKem9ouzLIuX86');
+    if (!$row || !$ok || !allowed($email)) fail(403);
+    reply(session($row['id'], $email));
+}
 if ($route === 'POST auth/otp') {
     $email = email(input());
-    if ($config['allow'] && !in_array($email, array_map('strtolower', $config['allow']), true)) fail(403);
+    if (!allowed($email)) fail(403);
     $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     locked(function () use ($email, $code) {
         $now = time();
@@ -142,12 +361,11 @@ if ($route === 'POST auth/otp') {
             }
             run('INSERT INTO sends VALUES (?, ?)', [$who, $now]);
         }
-        run('INSERT OR REPLACE INTO codes VALUES (?, ?, ?, 0)', [$email, password_hash($code, PASSWORD_DEFAULT), $now + 600]);
+        // A new code does not give five new guesses while the old one is still live.
+        $tries = (int) run('SELECT tries FROM codes WHERE email = ? AND expires >= ?', [$email, $now])->fetchColumn();
+        run('INSERT OR REPLACE INTO codes VALUES (?, ?, ?, ?)', [$email, password_hash($code, PASSWORD_DEFAULT), $now + 600, $tries]);
     });
-    $host = preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['SERVER_NAME'] ?? 'localhost');
-    $from = $config['from'] !== '' ? $config['from'] : 'noreply@' . preg_replace('/^www\./', '', $host);
-    $sent = mail($email, "Notti code: $code", "Your Notti sign-in code is $code\n\nIt works for 10 minutes. If you did not ask for it, ignore this email.\n",
-        "From: Notti <$from>\r\nContent-Type: text/plain; charset=utf-8");
+    $sent = tell($email, "Notti code: $code", "Your Notti sign-in code is $code\n\nIt works for 10 minutes. If you did not ask for it, ignore this email.\n");
     if (!$sent) throw new RuntimeException('mail() failed');
     reply(new stdClass());
 }
@@ -163,9 +381,9 @@ if ($route === 'POST auth/verify') {
             return null;
         }
         run('DELETE FROM codes WHERE email = ?', [$email]);
-        run('INSERT OR IGNORE INTO users VALUES (?, ?)', [bin2hex(random_bytes(16)), $email]);
+        $id = account($email);
         run('DELETE FROM sessions WHERE refresh_expires < ?', [time()]);
-        return session(run('SELECT id FROM users WHERE email = ?', [$email])->fetchColumn(), $email);
+        return session($id, $email);
     });
     if (!$out) fail(403);
     reply($out);
@@ -175,6 +393,11 @@ if ($route === 'POST auth/token') {
     $row = run('SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.refresh = ? AND s.refresh_expires > ?', [hash('sha256', $refresh), time()])->fetch();
     if (!$row) fail(401);
     reply(session($row['id'], $row['email'], $refresh));
+}
+
+if ($route === 'POST auth/revoke') {
+    run('DELETE FROM sessions WHERE refresh = ?', [hash('sha256', text(input(), 'refresh_token', 100))]);
+    reply();
 }
 
 // ---- Everything below is for one signed-in person, and only reaches their own rows and folder.
@@ -195,6 +418,26 @@ function used(): int
     return $size;
 }
 
+if ($route === 'POST auth/password/set') {
+    // Set or change. With by_password the key is locked again with the new password (after a recovery key).
+    $d = input();
+    $proof = text($d, 'password', 100);
+    $lock = isset($d['by_password']) ? text($d, 'by_password', 200) : '';
+    $hash = run('SELECT hash FROM passwords WHERE user_id = ?', [$uid])->fetchColumn();
+    if ($lock === '' && $hash && password_verify($proof, $hash)) reply();
+    locked(function () use ($uid, $proof, $lock) {
+        run('INSERT OR REPLACE INTO passwords VALUES (?, ?)', [$uid, password_hash($proof, PASSWORD_DEFAULT)]);
+        if ($lock !== '') {
+            run('UPDATE vaults SET by_password = ? WHERE user_id = ?', [$lock, $uid]);
+            run('DELETE FROM sessions WHERE user_id = ? AND access != ?', [$uid, hash('sha256', token())]);
+        }
+    });
+    if ($hash) {
+        $email = run('SELECT email FROM users WHERE id = ?', [$uid])->fetchColumn();
+        tell($email, 'Notti: password changed', "Your Notti password was changed.\n\nIf this was not you, sign in with an emailed code and use your recovery key to set a new one.\n");
+    }
+    reply();
+}
 if ($route === 'POST auth/logout') {
     run('DELETE FROM sessions WHERE access = ?', [hash('sha256', token())]);
     reply();
@@ -206,7 +449,7 @@ if ($route === 'POST rest/vaults') {
     if (!run('INSERT OR IGNORE INTO vaults VALUES (?, ?, ?, ?)', $row)->rowCount()) fail(409);
     reply(null, 201);
 }
-if ($route === 'DELETE rest/vaults') { run('DELETE FROM vaults WHERE user_id = ?', [$uid]); reply(); }
+if ($route === 'DELETE rest/vaults') { run('DELETE FROM vaults WHERE user_id = ?', [$uid]); run('DELETE FROM passwords WHERE user_id = ?', [$uid]); reply(); }
 if ($route === 'DELETE rest/items') { run('DELETE FROM items WHERE user_id = ?', [$uid]); reply(); }
 if ($route === 'GET rest/items') {
     $after = isset($_GET['seq']) && is_string($_GET['seq']) ? (int) substr($_GET['seq'], 3) : 0;

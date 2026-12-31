@@ -65,12 +65,27 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> picked;
     private Uri photo;
     private PermissionRequest mic;
+    private volatile String link; // what the browser brought back from a sign-in, until the page takes it
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        keepLink(getIntent());
         open();
         checkWebView();
+    }
+
+    @Override
+    protected void onNewIntent(Intent in) {
+        super.onNewIntent(in);
+        if (keepLink(in)) web.evaluateJavascript("window.authReturn && authReturn()", null);
+    }
+
+    private boolean keepLink(Intent in) {
+        Uri u = in == null ? null : in.getData();
+        if (u == null || !"notti".equals(u.getScheme()) || !"auth".equals(u.getHost())) return false;
+        link = u.toString();
+        return true;
     }
 
     /** An old Android System WebView cannot run the page, so tell the user instead of showing an empty screen. */
@@ -349,6 +364,26 @@ public class MainActivity extends Activity {
 
     /** What the page can ask Android to do. */
     private class Bridge {
+        /** Google does not allow sign-in inside an app's own web view, so it opens in the phone's browser. */
+        @JavascriptInterface
+        public void openSignIn(String url) {
+            Uri u = Uri.parse(url);
+            if (!"https".equals(u.getScheme())) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, u));
+            } catch (ActivityNotFoundException e) {
+                android.util.Log.e("Notti", "No browser for sign-in", e);
+            }
+        }
+
+        /** The link the browser came back with, once. */
+        @JavascriptInterface
+        public String takeLink() {
+            String out = link;
+            link = null;
+            return out;
+        }
+
         @JavascriptInterface
         public void keepStart() {
             keepTemp().delete();

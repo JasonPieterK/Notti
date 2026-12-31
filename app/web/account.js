@@ -20,7 +20,7 @@ export function accountClick(a) {
 }
 
 /** A sheet with fields and one button. The button waits while the server answers. */
-function form(title, note, fields, button, run, extra = '') {
+function form(title, note, fields, button, run, extra = '', acts = {}) {
   const input = ([name, label, type, more = '']) => `<input class="field" name="${name}" type="${type}" aria-label="${t(label)}" placeholder="${t(label)}" ${more}>`;
   let busy = false;
   const go = async () => {
@@ -34,29 +34,65 @@ function form(title, note, fields, button, run, extra = '') {
     const b = $('#layer [data-l=ok]'); if (b) b.disabled = false;
   };
   layer(`<h1>${t(title)}</h1><p>${note}</p>${fields.map(input).join('')}<button class="cta wide" data-l="ok">${t(button)}</button>${extra}`, {
-    act: { ok: go, recovery: () => recoveryStep() },
+    act: { ok: go, ...acts },
     ready: box => { $('input', box)?.focus(); box.onkeydown = e => { if (e.key === 'Enter') go(); }; },
   });
 }
-function emailStep() {
-  form('sync.signIn', t('sync.email.d'), [['email', 'sync.email', 'email', 'autocomplete="email" maxlength="200"']], 'sync.send', async ({ email }) => {
-    await sync.sendCode(email);
-    form('sync.code', esc(t('sync.code.d', { e: email })), [['code', 'sync.code', 'text', 'inputmode="numeric" autocomplete="one-time-code" maxlength="10"']], 'sync.next', async ({ code }) => {
-      await sync.verify(email, code);
-      await vaultStep();
-    });
-  });
+const link = (act, k) => `<button class="lnk" data-l="${act}">${t(k)}</button>`;
+const newFields = [['a', 'sync.password', 'password', 'autocomplete="new-password"'], ['b', 'sync.again', 'password', 'autocomplete="new-password"']];
+const usable = (a, b) => a.length < 10 ? (toast(t('sync.short')), false) : a !== b ? (toast(t('sync.differ')), false) : true;
+const emailField = ['email', 'sync.email', 'email', 'autocomplete="email" maxlength="200"'];
+function emailStep(forgot = false) {
+  form(forgot ? 'sync.forgot' : 'sync.signIn', t(forgot ? 'sync.forgot.d' : 'sync.email.d'), [emailField], 'sync.send', ({ email }) => codeStep(email, forgot),
+    forgot ? '' : link('pw', 'sync.usePassword'), { pw: () => passwordStep(), google: () => social('google'), github: () => social('github') });
+  if (!forgot) addProviders();
+}
+/** Google and GitHub above the email box, when the server has them. */
+async function addProviders() {
+  const has = await sync.providers(), first = $('#layer .sheet input[name=email]');
+  if (!first || $('#layer [data-l=google], #layer [data-l=github]')) return;
+  first.insertAdjacentHTML('beforebegin', ['google', 'github'].filter(p => has[p]).map(p => `<button class="cta wide alt" data-l="${p}">${t('sync.with', { p: p === 'google' ? 'Google' : 'GitHub' })}</button>`).join(''));
+}
+const social = p => shut(() => sync.oauthStart(p).catch(e => { console.warn(e.message); toast(t('failed')); }));
+async function codeStep(email, forgot) {
+  await sync.sendCode(email);
+  let sent = Date.now();
+  form('sync.code', esc(t('sync.code.d', { e: email })), [['code', 'sync.code', 'text', 'inputmode="numeric" autocomplete="one-time-code" maxlength="10"']], 'sync.next', async ({ code }) => {
+    await sync.verify(email, code);
+    await vaultStep(forgot);
+  }, link('resend', 'sync.resend'), { resend: async () => {
+    if (Date.now() - sent < 30000) return toast(t('sync.resend.wait'));
+    sent = Date.now();
+    try { await sync.sendCode(email); toast(t('sync.resent')); }
+    catch (e) { toast(t(e.status === 429 ? 'sync.slow' : 'sync.offline')); }
+  } });
+}
+function passwordStep() {
+  form('sync.signIn', t('sync.usePassword.d'), [emailField, ['password', 'sync.password', 'password', 'autocomplete="current-password"']], 'sync.enter', async ({ email, password }) => {
+    try { await sync.passwordSignIn(email, password); }
+    catch (e) { if (e.status !== 403) throw e; return toast(t('sync.badLogin')); }
+    if (!sync.status.unlocked) return vaultStep();
+    shut(() => toast(t('sync.on')));
+  }, link('forgot', 'sync.forgot') + link('code', 'sync.useCode'), { forgot: () => emailStep(true), code: () => emailStep() });
+}
+/** Called when the app or page gets the person back from Google or GitHub. */
+export async function resume(show) {
+  const r = await sync.oauthReturn();
+  if (!r) return;
+  if (r !== 'ok') return toast(t({ cancelled: 'sync.cancelled', noemail: 'sync.noemail', denied: 'sync.denied', offline: 'sync.offline' }[r] || 'failed'));
+  show();
+  await vaultStep();
 }
 let row;
-async function vaultStep() {
+async function vaultStep(forgot = false) {
   try { row = await sync.vault(); } catch (e) { console.warn(e.message); return toast(t('sync.offline')); }
+  if (row && forgot) return recoveryStep();
   if (row) return form('sync.password', t('sync.password.d'), [['password', 'sync.password', 'password', 'autocomplete="current-password"']], 'sync.open', async ({ password }) => {
     await sync.unlock(row, password);
     shut(() => toast(t('sync.on')));
-  }, `<button class="lnk" data-l="recovery">${t('sync.useRecovery')}</button>`);
-  form('sync.newPassword', t('sync.newPassword.d'), [['a', 'sync.password', 'password', 'autocomplete="new-password"'], ['b', 'sync.again', 'password', 'autocomplete="new-password"']], 'sync.next', async ({ a, b }) => {
-    if (a.length < 10) return toast(t('sync.short'));
-    if (a !== b) return toast(t('sync.differ'));
+  }, link('recovery', 'sync.useRecovery'), { recovery: () => recoveryStep() });
+  form('sync.newPassword', t('sync.newPassword.d'), newFields, 'sync.next', async ({ a, b }) => {
+    if (!usable(a, b)) return;
     const made = await sync.createVault(a);
     layer(`<h1>${t('sync.recovery')}</h1><p>${t('sync.recovery.d')}</p><p class="key" translate="no">${made.recovery}</p><button class="lnk" data-l="copy">${t('copy')}</button><button class="cta wide" data-l="kept">${t('sync.kept')}</button>`, {
       act: {
@@ -69,6 +105,10 @@ async function vaultStep() {
 function recoveryStep() {
   form('sync.useRecovery', t('sync.useRecovery.d'), [['code', 'sync.recovery', 'text', 'autocomplete="off" autocapitalize="characters" spellcheck="false"']], 'sync.open', async ({ code }) => {
     await sync.unlock(row, code, true);
-    shut(() => toast(t('sync.on')));
-  });
+    form('sync.reset', t('sync.reset.d'), newFields, 'sync.next', async ({ a, b }) => {
+      if (!usable(a, b)) return;
+      await sync.resetPassword(row, code, a);
+      shut(() => toast(t('sync.on')));
+    });
+  }, link('lost', 'sync.lost'), { lost: () => confirmSheet(t('sync.wipe.q'), t('sync.wipe.w'), t('sync.wipe'), () => sync.deleteRemote().catch(() => toast(t('failed')))) });
 }
