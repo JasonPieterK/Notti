@@ -15,7 +15,7 @@ import { shelf, newBook, kindRows, lengthPick, wireLength, chapterList, chapterH
 import { intro, swatches, greeting } from './intro.js';
 import * as sync from './sync.js';
 import { openGraph, freshGraph } from './graph.js';
-import { accountHtml, accountClick } from './account.js';
+import { accountHtml, accountClick, resume } from './account.js';
 import { exportMarkdown, exportCsv, exportHtml, exportPdf, exportAll, importPick, exportDocx } from './export.js';
 
 const { esc, notes, prefs, titleOf } = st;
@@ -844,6 +844,9 @@ st.events.failed = () => toast(t('noSave'));
   if (fresh && prefs.intro && prefs.start === 'last' && st.live(prefs.last)) go('#/n/' + prefs.last);
   if (fresh && prefs.intro && prefs.start === 'today') today();
   splash.end?.();
+  // Back from Google or GitHub: now, or later while the Android app is open.
+  window.authReturn = () => resume(() => go('#/settings/you'));
+  authReturn();
 } catch (e) {
   console.error(e);
   $('#splash')?.remove();

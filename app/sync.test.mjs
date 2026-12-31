@@ -20,15 +20,28 @@ const url = `http://localhost:${server.address().port}/`;
 // The real server code, in a folder of its own, with emails written to a file instead of sent.
 const box = await mkdtemp(join(tmpdir(), 'notti-'));
 await copyFile(new URL('../server/index.php', import.meta.url), join(box, 'index.php'));
-await writeFile(join(box, 'config.php'), "<?php return ['data' => __DIR__ . '/data'];");
+// A stand-in for Google and GitHub. The code says who is signing in: "a", "new" or "unchecked" (address not verified).
+const people = createServer(async (q, r) => {
+  let body = ''; for await (const c of q) body += c;
+  const who = new URLSearchParams(body).get('code') || (q.headers.authorization || '').slice(7);
+  const email = `${who}@example.com`, verified = who !== 'unchecked';
+  const jwt = `x.${Buffer.from(JSON.stringify({ iss: 'https://accounts.google.com', aud: 'gid', sub: `g-${who}`, exp: Date.now() / 1000 + 600, email, email_verified: verified })).toString('base64url')}.x`;
+  const out = q.url === '/google' ? { id_token: jwt } : q.url === '/github' ? { access_token: who }
+    : q.url === '/api/user' ? { id: `h-${who}` } : [{ email, primary: true, verified }];
+  r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
+}).listen(0);
+const P = `http://127.0.0.1:${people.address().port}`;
+await writeFile(join(box, 'config.php'), `<?php return ['data' => __DIR__ . '/data', 'google_id' => 'gid', 'google_secret' => 's', 'github_id' => 'hid', 'github_secret' => 's', 'web' => ['${url}'],
+  'endpoints' => ['google_auth' => '${P}/auth', 'google_token' => '${P}/google', 'github_auth' => '${P}/auth', 'github_token' => '${P}/github', 'github_api' => '${P}/api']];`);
 const PHP = process.env.PHP_IMAGE; // such as php:7.2-cli, to test with Docker
 const port = await new Promise(ok => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const args = ['-d', `sendmail_path=cat >> ${PHP ? '/srv' : box}/mail.txt`, '-S', `127.0.0.1:${port}`, `${PHP ? '/srv' : box}/index.php`];
 const name = `notti-test-${port}`;
-const php = PHP ? spawn('docker', ['run', '--rm', '--name', name, '--network', 'host', '-v', `${box}:/srv`, PHP, 'php', ...args], { stdio: 'ignore' }) : spawn('php', args, { stdio: 'ignore' });
+const php = PHP ? spawn('docker', ['run', '--rm', '--user', `${process.getuid()}:${process.getgid()}`, '--name', name, '--network', 'host', '-v', `${box}:/srv`, PHP, 'php', ...args], { stdio: 'ignore' }) : spawn('php', args, { stdio: 'ignore' });
 const API = `http://127.0.0.1:${port}`;
 for (let i = 0; ; i++) { try { await fetch(API); break; } catch (e) { if (i > 100) throw e; await new Promise(ok => setTimeout(ok, 100)); } }
 const sql = q => { const db = new DatabaseSync(join(box, 'data/notti.db'), { readOnly: true, timeout: 5000 }); try { return db.prepare(q).all(); } finally { db.close(); } };
+const sql0 = async q => { const db = new DatabaseSync(join(box, 'data/notti.db'), { timeout: 5000 }); try { db.exec(q); } finally { db.close(); } };
 const count = table => sql(`SELECT COUNT(*) AS n FROM ${table}`)[0].n;
 const stored = async () => (await Promise.all((await readdir(join(box, 'data'), { recursive: true, withFileTypes: true })).filter(f => f.isFile()).map(f => readFile(join(f.parentPath, f.name), 'latin1')))).join('\n');
 const uploads = async () => (await readdir(join(box, 'data/files'), { recursive: true, withFileTypes: true })).filter(f => f.isFile()).length;
@@ -73,16 +86,16 @@ const { SERVER } = await import('./web/config.js');
 assert.ok((await readFile(new URL('index.html', root), 'utf8')).includes(`connect-src 'self' ${new URL(SERVER).origin};`), 'connect-src in index.html');
 
 try {
-  let a, b, recovery;
+  let a, b, recovery, second;
   await step('first device signs in and makes a password', async () => {
     a = await device();
     await write(a, { id: 'n1', title: 'Secret plan', blocks: [{ t: 'text', h: 'meet at noon' }, { t: 'photo', f: 'f1', cap: '' }] });
     await a.evaluate(async () => (await import('./store.js')).putFile('f1', new Blob(['PHOTOBYTES'], { type: 'image/webp' })));
     await settings(a); await shot(a, 's1-settings');
     await signIn(a);
-    await field(a, 'Sync password', 'short'); await field(a, 'Type it again', 'short'); await tap(a, 'Continue');
+    await field(a, 'Password', 'short'); await field(a, 'Type it again', 'short'); await tap(a, 'Continue');
     await a.getByText('Use at least 10 characters.').waitFor();
-    await field(a, 'Sync password', 'correct horse 42'); await field(a, 'Type it again', 'correct horse 42'); await shot(a, 's2-password'); await tap(a, 'Continue');
+    await field(a, 'Password', 'correct horse 42'); await field(a, 'Type it again', 'correct horse 42'); await shot(a, 's2-password'); await tap(a, 'Continue');
     recovery = await a.locator('.key').innerText(); await shot(a, 's3-recovery');
     assert.match(recovery, /^([2-9A-Z]{4}-){5}[2-9A-Z]{4}$/);
     await tap(a, 'I saved it');
@@ -95,10 +108,11 @@ try {
   });
   await step('second device: wrong password refused, recovery key opens', async () => {
     b = await device(); await signIn(b);
-    await field(b, 'Sync password', 'not the password'); await tap(b, 'Open my pages');
+    await field(b, 'Password', 'not the password'); await tap(b, 'Open my pages');
     await b.getByText('Wrong password or key.').waitFor();
     await tap(b, 'Use recovery key'); await field(b, 'Recovery key', recovery.toLowerCase()); await tap(b, 'Open my pages');
-    await b.getByText(/Last synced/).waitFor(); await b.waitForTimeout(500);
+    await b.getByText('Set a new password').waitFor(); await b.locator('#layer').getByLabel('Close').last().click(); // keep the old one
+    await settings(b); await b.getByText(/Last synced/).waitFor(); await b.waitForTimeout(500);
     assert.deepEqual((await read(b)).find(n => n.id === 'n1'), { id: 'n1', title: 'Secret plan', deleted: false, text: 'meet at noon|' });
     assert.equal(await b.evaluate(async () => (await (await import('./store.js')).getFile('f1')).text()), 'PHOTOBYTES');
   });
@@ -164,7 +178,8 @@ try {
   });
   await step('sign out keeps pages', async () => {
     const c = await device(); await write(c, { id: 'n6', title: 'Mine' }); await signIn(c);
-    await field(c, 'Sync password', 'correct horse 42'); await field(c, 'Type it again', 'correct horse 42'); await tap(c, 'Continue'); await tap(c, 'I saved it');
+    await field(c, 'Password', 'correct horse 42'); await field(c, 'Type it again', 'correct horse 42'); await tap(c, 'Continue');
+    second = await c.locator('.key').innerText(); await tap(c, 'I saved it');
     await c.getByText(/Last synced/).waitFor();
     await tap(c, 'Sign out'); await c.locator('#layer').getByRole('button', { name: 'Sign out', exact: true }).click();
     await c.getByRole('button', { name: 'Sign in to sync' }).waitFor();
@@ -210,10 +225,63 @@ try {
     assert.equal((await as(one, '/rest/v1/items?seq=gt.0', { method: 'GET' })).status, 401);
     assert.equal((await api('/auth/v1/token', { json: { refresh_token: two.refresh_token } })).status, 200);
   });
+  await step('one password signs in and opens; forgot it: code and recovery key', async () => {
+    await sql0('DELETE FROM sends');
+    const d = await device(); await settings(d); await tap(d, 'Sign in to sync');
+    await d.getByRole('button', { name: 'Continue with Google', exact: true }).waitFor(); await shot(d, 's5-providers');
+    await tap(d, 'Use a password instead');
+    await field(d, 'Email', 'a@example.com'); await field(d, 'Password', 'wrong password'); await tap(d, 'Sign in');
+    await d.getByText(/Wrong email or password/).waitFor();
+    await field(d, 'Password', 'correct horse 42'); await tap(d, 'Sign in');
+    await d.getByText(/Last synced/).waitFor();
+    const e = await device(); await settings(e); await tap(e, 'Sign in to sync'); await tap(e, 'Use a password instead'); await tap(e, 'Forgot password?');
+    await field(e, 'Email', 'a@example.com'); await tap(e, 'Send code');
+    await e.locator('#layer').getByLabel('Code', { exact: true }).waitFor(); await field(e, 'Code', await code()); await tap(e, 'Continue');
+    await field(e, 'Recovery key', second); await tap(e, 'Open my pages');
+    await field(e, 'Password', 'brand new pass'); await field(e, 'Type it again', 'brand new pass'); await tap(e, 'Continue');
+    await e.getByText(/Last synced/).waitFor();
+    await settings(d); await d.evaluate(async () => (await import('./sync.js')).run());
+    await d.getByRole('button', { name: 'Sign in to sync' }).waitFor(); // signed out by the reset
+    await tap(d, 'Sign in to sync'); await tap(d, 'Use a password instead');
+    await field(d, 'Email', 'a@example.com'); await field(d, 'Password', 'correct horse 42'); await tap(d, 'Sign in');
+    await d.getByText(/Wrong email or password/).waitFor();
+    await field(d, 'Password', 'brand new pass'); await tap(d, 'Sign in'); await d.getByText(/Last synced/).waitFor();
+  });
+  await step('Google and GitHub: linked by checked email, one-time code, only with the secret', async () => {
+    await sql0('DELETE FROM sends');
+    const { createHash } = await import('node:crypto');
+    const verifier = 'v'.repeat(43), challenge = createHash('sha256').update(verifier).digest('base64url');
+    const go = async (p, providerCode, to = 'notti://auth') => {
+      const start = await fetch(`${API}/auth/v1/oauth/${p}?challenge=${challenge}&to=${encodeURIComponent(to)}`, { redirect: 'manual' });
+      if (start.status !== 302) return { status: start.status };
+      const state = new URL(start.headers.get('location')).searchParams.get('state');
+      const cookie = start.headers.get('set-cookie').split(';')[0];
+      const url = `${API}/auth/v1/oauth/${p}/callback?state=${state}&code=${providerCode}`;
+      assert.equal((await fetch(url, { redirect: 'manual' })).status, 400, 'another browser');
+      const end = await fetch(url, { redirect: 'manual', headers: { cookie } });
+      assert.equal((await fetch(url, { redirect: 'manual', headers: { cookie } })).status, 400, 'state used twice');
+      return Object.fromEntries(new URL(end.headers.get('location')).searchParams);
+    };
+    const swap = async (code, v = verifier) => { const r = await fetch(`${API}/auth/v1/oauth/exchange`, { method: 'POST', body: JSON.stringify({ code, verifier: v }) }); return { status: r.status, body: await r.json() }; };
+    const before = count('users'), mine = sql("SELECT id FROM users WHERE email = 'a@example.com'")[0].id;
+    for (const p of ['google', 'github']) {
+      const { code: c } = await go(p, 'a');
+      assert.equal((await swap(c, 'x'.repeat(43))).status, 403);
+      const got = await swap(c);
+      assert.equal(got.status, 200); assert.equal(got.body.user.id, mine, 'same email, same account');
+      assert.equal((await swap(c)).status, 403, 'code used twice');
+    }
+    assert.equal(count('users'), before); assert.equal(count('identities'), 2);
+    assert.deepEqual(await go('google', 'unchecked'), { error: 'noemail' });
+    assert.deepEqual(await go('github', 'unchecked'), { error: 'noemail' });
+    assert.equal((await go('google', 'a', 'https://evil.example/')).status, 400);
+    const fresh = await swap((await go('github', 'new')).code);
+    assert.equal(fresh.body.user.email, 'new@example.com'); assert.equal(count('users'), before + 1);
+  });
   assert.deepEqual(problems, []);
   console.log('sync ok');
 } finally {
-  await browser.close(); server.close(); server.closeAllConnections();
+  await browser.close(); people.close(); server.close(); server.closeAllConnections();
   if (PHP) execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' });
   php.kill();
   await rm(box, { recursive: true, force: true });

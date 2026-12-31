@@ -22,6 +22,16 @@ async function lockKey(secret, salt) {
 }
 const LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // no 0 O 1 I, so it can be copied by hand
 export const tidyRecovery = s => s.toUpperCase().replace(/[^2-9A-HJ-NP-Z]/g, '');
+/** What the server checks at sign-in instead of the password. Its salt is not the vault's, so it opens nothing. */
+export async function loginProof(email, password) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  return b64(new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(`notti-login:${email.toLowerCase()}`), iterations: 600000 }, base, 256)));
+}
+/** The same data key, locked with a new password. The recovery key stays as it was. */
+export async function relock(row, recovery, password) {
+  const salt = unb64(row.salt), raw = await open(await lockKey(tidyRecovery(recovery), salt), unb64(row.by_recovery), 'recovery');
+  return b64(await seal(await lockKey(password, salt), raw, 'password'));
+}
 /** A new random data key, locked twice: with the password and with a recovery key. */
 export async function newVault(password) {
   const raw = random(32), salt = random(16), recovery = [...random(24)].map(x => LETTERS[x % 32]).join('');

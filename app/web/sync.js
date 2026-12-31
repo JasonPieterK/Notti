@@ -41,13 +41,19 @@ async function keepSession(d) {
   session = { access: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000, user: d.user.id, email: d.user.email };
   await st.kvPut('session', session);
 }
-async function call(path, options) {
+async function call(path, options, retried) {
   if (!session) throw Error('signed out');
   if (session.expires < Date.now() + 60000) {
     try { await keepSession(await (await send('/auth/v1/token?grant_type=refresh_token', { method: 'POST', json: { refresh_token: session.refresh } })).json()); }
     catch (e) { if (e.status === 400 || e.status === 401) await signOut(); throw e; }
   }
-  return send(path, { ...options, token: session.access });
+  try { return await send(path, { ...options, token: session.access }); }
+  catch (e) {
+    // Ended from elsewhere (a password reset): asking for a new token finds out, and signs out.
+    if (e.status !== 401 || retried || !session) throw e;
+    session.expires = 0;
+    return call(path, options, true);
+  }
 }
 
 // ---- Sign in, password, sign out
@@ -55,8 +61,64 @@ export const sendCode = email => send('/auth/v1/otp', { method: 'POST', json: { 
 export async function verify(email, code) {
   await keepSession(await (await send('/auth/v1/verify', { method: 'POST', json: { type: 'email', email, token: code } })).json());
   // Another account starts from nothing; the same one carries on.
+  await signedIn();
+}
+async function signedIn() {
   if (state?.user !== session.user) { state = null; key = null; await st.kvPut('vaultKey', null); }
   show();
+}
+// ---- Google, GitHub and email with password
+const post = (path, json) => send(path, { method: 'POST', json });
+/** Where Google and GitHub send the person back: the app, or this web page. */
+const returnTo = () => window.Android ? 'notti://auth' : location.origin + location.pathname;
+/** Which buttons to show. An older server answers 404: then only the emailed code is offered. */
+export async function providers() {
+  try {
+    const p = await (await send(`/auth/v1/providers?to=${encodeURIComponent(returnTo())}`)).json();
+    // An older Android app cannot open the browser.
+    if (window.Android && !Android.openSignIn) p.google = p.github = false;
+    return p;
+  } catch { return {}; }
+}
+export async function oauthStart(provider) {
+  const verifier = C.b64(crypto.getRandomValues(new Uint8Array(32))).replace(/[+/=]/g, c => ({ '+': '-', '/': '_', '=': '' })[c]);
+  const challenge = C.b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))).replace(/[+/=]/g, c => ({ '+': '-', '/': '_', '=': '' })[c]);
+  await st.kvPut('oauth', { verifier, at: Date.now() });
+  const url = `${SERVER}/auth/v1/oauth/${provider}?challenge=${challenge}&to=${encodeURIComponent(returnTo())}`;
+  if (window.Android) Android.openSignIn(url);
+  else location.assign(url);
+}
+/** What came back from the browser, if anything: null, 'ok', or why not. */
+export async function oauthReturn() {
+  if (!ready) return null;
+  const link = window.Android ? Android.takeLink?.() : location.search;
+  if (!link) return null;
+  const q = new URLSearchParams(link.slice(link.indexOf('?') + 1)), code = q.get('code'), error = q.get('error');
+  if (!code && !error) return null;
+  if (!window.Android) history.replaceState(history.state, '', location.pathname + location.hash);
+  const flow = await st.kvGet('oauth');
+  // A link nobody here asked for does nothing.
+  if (!flow) return null;
+  if (error) { await st.kvPut('oauth', null); return error; }
+  try { await keepSession(await (await post('/auth/v1/oauth/exchange', { code, verifier: flow.verifier })).json()); }
+  catch (e) { console.warn('sync', e.message); return e.status ? 'failed' : 'offline'; }
+  await st.kvPut('oauth', null);
+  await signedIn();
+  return 'ok';
+}
+/** Signs in and opens the pages with the one password. */
+export async function passwordSignIn(email, password) {
+  await keepSession(await (await post('/auth/v1/password', { email, password: await C.loginProof(email, password) })).json());
+  await signedIn();
+  const row = await vault();
+  if (row) await unlock(row, password);
+}
+async function setPassword(password, byPassword) {
+  await call('/auth/v1/password/set', { method: 'POST', json: { password: await C.loginProof(session.email, password), ...(byPassword && { by_password: byPassword }) } });
+}
+/** After the recovery key: a new password for sign-in and for the pages. Signs the other devices out. */
+export async function resetPassword(row, recovery, password) {
+  await setPassword(password, await C.relock(row, recovery, password));
 }
 export const vault = async () => (await (await call('/rest/v1/vaults?select=salt,by_password,by_recovery')).json())[0];
 async function use(k, salt) {
@@ -70,17 +132,26 @@ async function use(k, salt) {
 /** First sign-in: makes the key. Returns the recovery key and a function that stores it all. */
 export async function createVault(password) {
   const v = await C.newVault(password);
-  return { recovery: v.recovery, keep: async () => { await call('/rest/v1/vaults', { method: 'POST', json: v.row }); await use(v.key, v.row.salt); } };
+  return { recovery: v.recovery, keep: async () => {
+    await call('/rest/v1/vaults', { method: 'POST', json: v.row });
+    await use(v.key, v.row.salt);
+    await setPassword(password).catch(e => console.warn('sync', e.message));
+  } };
 }
-export const unlock = async (row, secret, recovery) => use(await C.openVault(row, secret, recovery), row.salt);
+export async function unlock(row, secret, recovery) {
+  await use(await C.openVault(row, secret, recovery), row.salt);
+  // Accounts made before passwords could sign in get that now, without waiting for it.
+  if (!recovery) setPassword(secret).catch(e => console.warn('sync', e.message));
+}
 export async function signOut() {
-  const token = session?.access;
+  const token = session?.access, refresh = session?.refresh;
   session = key = state = null;
   clearTimeout(timer);
   await Promise.all(['session', 'vaultKey', 'sync'].map(k => st.kvPut(k, null)));
   status.at = 0; status.error = status.big = false;
   show();
-  if (token) send('/auth/v1/logout?scope=local', { method: 'POST', token }).catch(() => {});
+  // By the long token, so it works after the short one has run out. An older server knows only the second way.
+  if (token) post('/auth/v1/revoke', { refresh_token: refresh }).catch(() => send('/auth/v1/logout?scope=local', { method: 'POST', token })).catch(() => {});
 }
 /** Removes everything of this person from the server. Pages on this device stay. */
 export async function deleteRemote() {
