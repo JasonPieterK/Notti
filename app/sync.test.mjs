@@ -31,7 +31,7 @@ const people = createServer(async (q, r) => {
   r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
 }).listen(0);
 const P = `http://127.0.0.1:${people.address().port}`;
-await writeFile(join(box, 'config.php'), `<?php return ['data' => __DIR__ . '/data', 'google_id' => 'gid', 'google_secret' => 's', 'github_id' => 'hid', 'github_secret' => 's',
+await writeFile(join(box, 'config.php'), `<?php return ['data' => __DIR__ . '/data', 'google_id' => 'gid', 'google_secret' => 's', 'github_id' => 'hid', 'github_secret' => 's', 'web' => ['${url}'],
   'endpoints' => ['google_auth' => '${P}/auth', 'google_token' => '${P}/google', 'github_auth' => '${P}/auth', 'github_token' => '${P}/github', 'github_api' => '${P}/api']];`);
 const PHP = process.env.PHP_IMAGE; // such as php:7.2-cli, to test with Docker
 const port = await new Promise(ok => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => ok(port)); }); });
