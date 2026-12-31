@@ -137,15 +137,7 @@ $('#app').addEventListener('click', e => {
 const actions = {
   back, home: () => go('#/'), gallery: () => go('#/templates'), inbox: () => go('#/inbox'), search: () => go('#/search'),
   side: () => slideSide(),
-  quick: async b => {
-    const k = b.dataset.id;
-    if (k === 'today') return today();
-    if (k === 'note') return create();
-    if (k === 'todo') return create({ blocks: [{ t: 'todo', h: '' }] });
-    go('#/n/' + (await makePage(TEMPLATE_FOR[k])).id);
-  },
   new: () => create(), shelf: () => go('#/books'), settings: () => go('#/settings'),
-  cloud: () => { prefs.syncAsked = true; st.savePrefs(); go('#/settings/you'); },
   book: () => newBook(b => go('#/n/' + b.id)),
   space: () => layer(`<h1>${esc(prefs.space || 'Notti')}</h1><div class="group">${row('today', 'calendar-blank', t('today'))}${row('templates', 'squares-four', t('templates'))}${row('book', 'book-open', t('bk.new'))}${row('graph', 'graph', t('graph'))}${row('import', 'upload-simple', t('importPages'))}${row('settings', 'gear-six', t('settings'))}${row('trash', 'trash', t('trash'))}</div>`, {
     act: { book: () => shut(() => actions.book()), today: () => shut(today), templates: () => shut(() => go('#/templates')), graph: () => shut(() => { freshGraph(); go('#/graph'); }), import: () => shut(() => importPick(render)), settings: () => shut(() => go('#/settings')), trash: () => shut(() => go('#/trash')) },
@@ -216,19 +208,13 @@ const TONES = Object.values(GROUPS);
 const tone = id => TONES[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length]; // a page keeps its colour
 const recent = n => `<a class="rc" href="#/n/${n.id}" data-id="${n.id}" data-key="${n.id}"><span class="cv" data-tone="${tone(n.id)}">${n.cover ? art(n.cover) : ''}</span><span class="ri">${pageIcon(n)}</span><b>${esc(titleOf(n))}</b></a>`;
 
-// Three ways to start, from what the person said they write.
-const QUICK = { note: 'note-pencil', todo: 'check-circle', today: 'calendar-blank', ideas: 'lightbulb', journal: 'moon', meeting: 'chat-circle', study: 'graduation-cap' };
-const TEMPLATE_FOR = { ideas: 'idea', journal: 'journal', meeting: 'meeting', study: 'class' };
-const quickRow = () => `<div class="quick">${[...new Set([...(prefs.writes || []).filter(k => QUICK[k]), 'note', 'todo', 'today'])].slice(0, 3).map(k => `<button data-a="quick" data-id="${k}">${ic(QUICK[k], 22)}<span>${t('quick.' + k)}</span></button>`).join('')}</div>`;
-
 function homeScreen() {
   const recents = listed().sort((a, b) => b.updated - a.updated).slice(0, 10);
   if (!prefs.since) { prefs.since = localDay(); st.savePrefs(); }
   const late = prefs.remind && recents.length && daysBetween(prefs.backedUp || prefs.since, localDay()) >= 7;
   const nudge = late ? `<a class="row nudge" data-key="nudge" href="#/settings/files">${ic('download-simple', 20)}<span>${t('s.nudge')}</span>${ic('caret-right', 15)}</a>` : '';
-  const cloud = !prefs.syncAsked && sync.ready && !sync.status.user && books().length ? `<a class="row nudge" data-key="cloud" data-a="cloud" href="#/settings/you">${ic('upload-simple', 20)}<span>${t('s.cloud')}</span>${ic('caret-right', 15)}</a>` : '';
-  const hello = `<h1 class="hi">${esc(greeting(''))}${prefs.name ? `, <span class="who">${esc(prefs.name)}</span>` : ''}</h1><p class="hdate">${esc(new Intl.DateTimeFormat(lang.now, { weekday: 'long', day: 'numeric', month: 'long' }).format())}</p>${quickRow()}`;
-  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${hello}${nudge}${cloud}${wideScreen.matches && books().length ? section('books', shelf()) : ''}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}`);
+  const hello = `<h1 class="hi">${esc(greeting(''))}${prefs.name ? `, <span class="who">${esc(prefs.name)}</span>` : ''}</h1><p class="hdate">${esc(new Intl.DateTimeFormat(lang.now, { weekday: 'long', day: 'numeric', month: 'long' }).format())}</p>`;
+  const html = parts(`<div class="scroll home"><div class="phone">${tabs()}</div>${hello}${nudge}${wideScreen.matches && books().length ? section('books', shelf()) : ''}${recents.length ? section('recents', `<div class="rcs">${recents.map(recent).join('')}</div>`) : ''}<div class="phone">${recents.length ? sections() : ''}</div></div>${dock()}`);
   st.showFiles(html);
   // Home stays in memory: coming back changes only the rows that are different.
   if (wideScreen.matches) { app.innerHTML = shell(''); $('main').append(html); }
@@ -267,7 +253,7 @@ const crumbs = n => { const out = []; for (let p = st.parentOf(n); p; p = st.par
 function noteScreen(n) {
   const isDb = !!n.db, isRow = !!st.live(n.parent)?.db;
   app.innerHTML = shell(`<div class="note ${isDb ? 'isdb' : ''} ${n.locked ? 'locked' : ''}"><header class="nav">${btn('back', 'caret-left', t('back'), 'bk')}<button class="crumb" data-n="path"></button><button data-n="share" aria-label="${t('share')}">${ic('export', 24)}</button><button data-n="more" aria-label="${t('more')}">${ic('dots-three', 26)}</button></header>${st.parentOf(n) ? `<nav class="path" aria-label="${t('path')}"><a href="#/">${t('home')}</a>${crumbs(n).map(x => `<a href="#/n/${x.id}">${x.icon ? esc(x.icon) + ' ' : ''}${esc(titleOf(x))}</a>`).join('')}</nav>` : ''}
-<div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div><p class="wc"></p>${n.book ? '<div class="bkbox"></div>' : ''}${n.ch && !n.ch.part ? '<div class="chbox"></div>' : ''}${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div>${n.ch && !n.ch.part && !isScene(n) ? '<div class="bkbox scenes"></div>' : ''}<div class="inch"></div><div class="use"></div></article></div>
+<div class="scroll"><div class="cov"></div><article class="doc"><button class="pgi" data-n="icon" aria-label="${t('changeIcon')}"></button><textarea class="title" rows="1" maxlength="500" placeholder="${t('titlePh')}" aria-label="${t('titlePh')}" enterkeyhint="next">${esc(n.title)}</textarea><div class="meta"></div>${n.book ? '<div class="bkbox"></div>' : ''}${n.ch && !n.ch.part ? '<div class="chbox"></div>' : ''}${isRow ? '<div class="props"></div>' : ''}${isDb ? '<div class="dbpage"></div>' : ''}<div class="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t('text')}" data-ph="${t('bodyPh')}" spellcheck="true"></div>${n.ch && !n.ch.part && !isScene(n) ? '<div class="bkbox scenes"></div>' : ''}<div class="inch"></div><div class="use"></div></article></div>
 <div class="bar" role="toolbar" aria-label="${t('add')}"></div></div>`);
   if (prefs.last !== n.id) { prefs.last = n.id; st.savePrefs(); }
   $('.path')?.scrollTo(1e4, 0);
@@ -280,12 +266,12 @@ function noteScreen(n) {
   function extra() {
     const links = st.backlinks(n.id), tags = st.tagsOf(n), parent = st.parentOf(n);
     const top = parent && st.parentOf(parent), who = !n.ch && (parent?.book || top?.book && [top.book.people, top.book.places].includes(parent.id)) ? links.filter(x => x.ch) : [];
-    $('.wc').textContent = prefs.count && !isDb ? count('words', (st.plain(n).match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu) || []).length) : '';
     $('.inch').innerHTML = who.length ? `<h2>${t('bk.in')}</h2>${who.map(x => `<a class="row" href="#/n/${x.id}">${ic('file-text', 20)}<span>${esc(titleOf(x))}</span></a>`).join('')}` : '';
     $('.crumb').innerHTML = `<b>${esc(titleOf(n))}</b><small>${parent ? esc(titleOf(parent)) : ic('lock-simple', 13) + t('private')}</small>`;
     $('.meta').innerHTML = tags.map(x => `<a href="#/search/${encodeURIComponent(x)}">#${esc(x)}</a>`).join('') + (links.length && !n.nolinks ? `<button data-n="links">${ic('link', 17)}${count('linked', links.length)}</button>` : '');
-    $('.use').innerHTML = isDb || isRow || n.book || n.ch || n.title || !st.isBlank(n) || n.blocks.length > 1 ? '' : `<p>${t('use')}</p><div class="tcs">${suggested().map(x => built(x, `data-n="use" data-id="${x.id}"`)).join('')}</div><div class="ch">${choice('data-n="db"', 'table', t('db'), { mark: 'go' })}${choice('data-n="templates"', 'squares-four', t('moreTemplates'), { mark: 'go' })}</div>`;
+    starters.show(!(isDb || isRow || n.book || n.ch || n.title || !st.isBlank(n) || n.blocks.length > 1));
   }
+  const starters = starterCards($('.use'));
   function look() {
     const c = $('.cov');
     c.innerHTML = n.cover ? art(n.cover) : '';
@@ -323,12 +309,13 @@ function noteScreen(n) {
     if (a === 'links') layer(`<h1>${count('linked', st.backlinks(n.id).length)}</h1>${st.backlinks(n.id).map(x => row('open', 'file-text', titleOf(x), `data-id="${x.id}"`)).join('')}`, { act: { open: x => shut(() => go('#/n/' + x.dataset.id)) } });
     if (a === 'db') chooseKind(kind => { makeDatabase(n, kind); render(); });
     if (a === 'templates') go('#/templates');
-    if (a === 'use') { const x = fromTemplate(templateOf(b.dataset.id)); n.title = title.value = x.title; n.icon = x.icon; look(); ed.load(x.blocks); touch(); }
+    if (a === 'use') { starters.clear(); const x = fromTemplate(templateOf(b.dataset.id)); n.title = title.value = x.title; n.icon = x.icon; look(); ed.load(x.blocks); touch(); }
   };
   const hidden = () => { if (document.hidden) { ed?.flush(); save(); } };
   document.addEventListener('visibilitychange', hidden);
   saveNow = save;
   leave = () => {
+    starters.stop();
     removeEventListener('resize', size);
     document.removeEventListener('visibilitychange', hidden);
     ed.flush();
@@ -436,6 +423,51 @@ async function makePage(id, extra) {
 }
 /** Six templates for a new page: what the person uses Notti for comes first. */
 const suggested = () => [...new Set([...forYou(prefs.uses), ...['shopping', 'journal', 'trip', 'class', 'recipe', 'idea'].map(templateOf)])].filter(x => x.lines).slice(0, 6);
+/** "Start from" under an empty page: two templates at a time, taking turns through all of them. Leaves when the person writes. */
+function starterCards(box) {
+  let timer, going, at = 0;
+  const OUT = 'cubic-bezier(.23,1,.32,1)';
+  const stop = () => { clearInterval(timer); timer = 0; };
+  const clear = () => { stop(); going?.cancel(); going = null; box.inert = false; box.textContent = ''; };
+  function draw() {
+    const all = [...new Set([...suggested(), ...TEMPLATES.filter(x => x.lines)])];
+    const two = () => [0, 1].map(i => all[(at + i) % all.length]).map(x => built(x, `data-n="use" data-id="${x.id}"`)).join('');
+    box.innerHTML = `<p>${t('use')}</p><div class="tcs two">${two()}</div><div class="ch">${choice('data-n="db"', 'table', t('db'), { mark: 'go' })}${choice('data-n="templates"', 'squares-four', t('moreTemplates'), { mark: 'go' })}</div>`;
+    const row = $('.tcs', box);
+    if (quiet()) return; // with "remove animations" nothing changes by itself
+    timer = setInterval(() => {
+      if (!row.isConnected) return stop();
+      // Not under a finger or the keyboard: the card that is tapped is the card that was seen.
+      if (document.hidden || row.matches(':hover:active, :focus-within') || row.dataset.held) return;
+      const out = row.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-20px)' }], { duration: 260, easing: OUT, fill: 'forwards' });
+      out.onfinish = () => {
+        if (row.dataset.held) return out.cancel();
+        at = (at + 2) % all.length;
+        row.innerHTML = two();
+        out.cancel();
+        row.animate([{ opacity: 0, transform: 'translateX(20px)' }, { opacity: 1, transform: 'none' }], { duration: 360, easing: OUT });
+      };
+    }, 3600);
+    row.onpointerdown = () => { row.dataset.held = 1; addEventListener('pointerup', free, { once: true }); addEventListener('pointercancel', free, { once: true }); };
+    const free = () => setTimeout(() => delete row.dataset.held, 400);
+  }
+  return {
+    stop, clear,
+    show(wanted) {
+      if (wanted) {
+        if (going) { going.cancel(); going = null; box.inert = false; }
+        if (!box.firstChild) draw(); else if (!timer && !quiet()) draw();
+        return;
+      }
+      if (!box.firstChild || going) return;
+      stop();
+      if (quiet()) return clear();
+      box.inert = true;
+      going = box.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(16px)' }], { duration: 240, easing: OUT, fill: 'forwards' });
+      going.onfinish = clear;
+    },
+  };
+}
 /** Blocks as a picture of the page: the same look as the editor, but nothing to edit. */
 function pageHtml(blocks) {
   const nums = st.numbers(blocks);
@@ -638,7 +670,7 @@ function settingsScreen(id) {
   const steps = (k, label, words) => `<div class="set tall"><b>${t(label)}</b><div class="gline"><input type="range" min="0" max="2" step="1" data-k="${k}" data-r value="${STEPS.indexOf(prefs[k])}" aria-label="${t(label)}" aria-valuetext="${t(words[STEPS.indexOf(prefs[k])])}"><output>${t(words[STEPS.indexOf(prefs[k])])}</output></div></div>`;
   const pages = {
     write: ['s.write', () => block('s.newBook', `${kindRows('data-s="kind"', prefs.kind)}${lengthPick('data-s="nogoal"', prefs.goal)}`)
-      + block('s.typing', `<div class="ch">${sw('count', 'hash', 's.count')}${sw('spell', 'check', 's.spell')}</div>`)
+      + block('s.typing', `<div class="ch">${sw('spell', 'check', 's.spell')}</div>`)
       + block('s.page', tall('s.font', `<div class="ch" role="group" aria-label="${t('s.font')}">${st.FONTS.map(f => choice(`data-s="pick" data-k="font" data-id="${f}"`, 'text-aa', t('font.' + f), { on: f === prefs.font })).join('')}</div>`) + steps('width', 's.width', ['s.narrow', 'size.m', 's.wide']) + steps('lead', 's.lead', ['graph.tight', 'size.m', 'graph.loose']))],
     out: ['export', () => block('', `<div class="set who">${text('author', 's.author')}</div>`)
       + block('s.paper', `<div class="ch" role="group" aria-label="${t('s.paper')}">${[['a4', 'A4'], ['letter', 'Letter']].map(([v, label]) => choice(`data-s="pick" data-k="paper" data-id="${v}"`, 'file', label, { on: v === prefs.paper })).join('')}</div>`)

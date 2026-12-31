@@ -149,7 +149,7 @@ async function cycle() {
   await st.kvPut('sync', mine);
 }
 // ---- Settings that follow the person. One item beside the pages.
-const SHARED = ['name', 'space', 'theme', 'accent', 'textSize', 'lang', 'week', 'dates', 'kind', 'goal', 'count', 'spell', 'font', 'width', 'lead', 'author', 'paper', 'onlyDone'];
+const SHARED = ['name', 'space', 'theme', 'accent', 'textSize', 'lang', 'week', 'dates', 'kind', 'goal', 'spell', 'font', 'width', 'lead', 'author', 'paper', 'onlyDone'];
 const shared = () => Object.fromEntries(SHARED.map(k => [k, st.prefs[k]]));
 function applyPrefs(seq, theirs, saves, changed) {
   const known = state.known.prefs;

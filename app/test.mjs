@@ -190,7 +190,7 @@ await tap('Get started');
     const n = (await rows()).length; await make(); await back(); assert.equal((await rows()).length, n);
     await tap('Inbox'); await p.getByText('You are all caught up').waitFor(); await shot('14-inbox'); await tap('Pages');
   });
-  await step('starter from a new page', async () => { await make(); await p.locator('.use').getByRole('button', { name: /Trip plan/ }).click(); assert.equal((await body())[0][1], 'Bookings'); await tool('Undo'); await back(); });
+  await step('starter from a new page', async () => { await make(); assert.equal(await p.locator('.use .tc').count(), 2); await p.locator('.use .tc', { hasText: 'Shopping list' }).click(); assert.equal((await body())[0][1], 'Fruit and vegetables'); await tool('Undo'); await back(); });
   await step('folders from version 0.1 become pages', async () => {
     await home();
     await p.evaluate(() => new Promise(ok => {
@@ -435,7 +435,7 @@ await tap('Get started');
     await action('Lock page'); await p.locator('.note.locked').waitFor();
     assert.equal(await p.locator('.body').getAttribute('contenteditable'), 'false'); assert.ok(await p.locator('.title').evaluate(e => e.readOnly)); assert.ok(await p.locator('.bar').isHidden());
     await p.reload(); await p.locator('.note.locked.small').waitFor();
-    await tap('More'); assert.equal(await p.locator(".sheet .words").innerText(), await p.locator(".wc").innerText()); await shot('61-page-menu'); await inMenu('Lock page'); await p.locator('.note:not(.locked) .body[contenteditable=true]').waitFor();
+    await tap('More'); assert.match(await p.locator('.sheet .words').innerText(), /word/); assert.equal(await p.locator('.wc').count(), 0); await shot('61-page-menu'); await inMenu('Lock page'); await p.locator('.note:not(.locked) .body[contenteditable=true]').waitFor();
   });
   await step('settings', async () => {
     await home(); await settings(); await p.locator('.settings .me').click(); await p.getByLabel('Your name').fill('Sam'); await back(); await p.locator('.me b', { hasText: 'Sam' }).first().waitFor();
