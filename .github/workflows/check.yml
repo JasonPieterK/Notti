@@ -15,6 +15,7 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - run: cd app && npm ci && npm i --no-save playwright@1 && npx playwright install --with-deps chromium
       - run: mkdir shots && NODE_PATH=$PWD/app/node_modules node app/sync.test.mjs $PWD/shots
+      - run: NODE_PATH=$PWD/app/node_modules PHP_IMAGE=php:7.2-cli node app/sync.test.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: shots, path: shots }

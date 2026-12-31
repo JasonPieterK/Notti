@@ -44,13 +44,14 @@ const usable = (a, b) => a.length < 10 ? (toast(t('sync.short')), false) : a !==
 const emailField = ['email', 'sync.email', 'email', 'autocomplete="email" maxlength="200"'];
 function emailStep(forgot = false) {
   form(forgot ? 'sync.forgot' : 'sync.signIn', t(forgot ? 'sync.forgot.d' : 'sync.email.d'), [emailField], 'sync.send', ({ email }) => codeStep(email, forgot),
-    forgot ? '' : link('pw', 'sync.usePassword'), { pw: () => passwordStep(), google: () => social('google'), github: () => social('github') });
+    '', { pw: () => passwordStep(), google: () => social('google'), github: () => social('github') });
   if (!forgot) addProviders();
 }
-/** Google and GitHub above the email box, when the server has them. */
+/** Google and GitHub above the email box and the password link below, when the server has them. */
 async function addProviders() {
   const has = await sync.providers(), first = $('#layer .sheet input[name=email]');
   if (!first || $('#layer [data-l=google], #layer [data-l=github]')) return;
+  if (has.password) first.parentElement.insertAdjacentHTML('beforeend', link('pw', 'sync.usePassword'));
   first.insertAdjacentHTML('beforebegin', ['google', 'github'].filter(p => has[p]).map(p => `<button class="cta wide alt" data-l="${p}">${t('sync.with', { p: p === 'google' ? 'Google' : 'GitHub' })}</button>`).join(''));
 }
 const social = p => shut(() => sync.oauthStart(p).catch(e => { console.warn(e.message); toast(t('failed')); }));
@@ -105,6 +106,8 @@ async function vaultStep(forgot = false) {
 function recoveryStep() {
   form('sync.useRecovery', t('sync.useRecovery.d'), [['code', 'sync.recovery', 'text', 'autocomplete="off" autocapitalize="characters" spellcheck="false"']], 'sync.open', async ({ code }) => {
     await sync.unlock(row, code, true);
+    // An older server cannot keep a password.
+    if (!(await sync.providers()).password) return shut(() => toast(t('sync.on')));
     form('sync.reset', t('sync.reset.d'), newFields, 'sync.next', async ({ a, b }) => {
       if (!usable(a, b)) return;
       await sync.resetPassword(row, code, a);
