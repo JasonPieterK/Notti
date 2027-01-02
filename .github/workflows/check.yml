@@ -1,0 +1,62 @@
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  NODE_PATH: ${{ github.workspace }}/app/node_modules
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [server, app, screens, speed]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: php -v && mkdir -p shots
+      - run: npm ci
+        working-directory: app
+      - if: matrix.part != 'server'
+        run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+        working-directory: app
+
+      - if: matrix.part == 'server'
+        run: node app/account.test.mjs
+      - if: matrix.part == 'server' && !cancelled()
+        run: node app/db.test.mjs
+      - if: matrix.part == 'server' && !cancelled()
+        run: node app/transfer.test.mjs
+      - if: matrix.part == 'server' && !cancelled()
+        run: node app/build-web.mjs
+
+      - if: matrix.part == 'app'
+        run: node app/test.mjs "$PWD/shots" 1
+      - if: matrix.part == 'app' && !cancelled()
+        run: node app/test.mjs "$PWD/shots" 2
+
+      - if: matrix.part == 'screens'
+        run: node app/sync.test.mjs "$PWD/shots"
+      - if: matrix.part == 'screens' && !cancelled()
+        run: node app/graph.test.mjs "$PWD/shots"
+      - if: matrix.part == 'screens' && !cancelled()
+        run: node app/motion.test.mjs "$PWD/shots"
+      - if: matrix.part == 'screens' && !cancelled()
+        run: node app/ocr.test.mjs
+
+      # A runner has no graphics card, so this uses the 4 times slower setting.
+      - if: matrix.part == 'speed'
+        run: node app/speed.test.mjs 4
+
+      - if: always() && (matrix.part == 'app' || matrix.part == 'screens')
+        uses: actions/upload-artifact@v4
+        with: { name: "shots-${{ matrix.part }}", path: shots, retention-days: 7, if-no-files-found: ignore }
