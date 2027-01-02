@@ -53,6 +53,9 @@ jobs:
       - if: matrix.part == 'screens' && !cancelled()
         run: node app/ocr.test.mjs
 
+      - if: matrix.part == 'app' && !cancelled()
+        run: node app/probe.mjs
+
       # A runner has no graphics card, so this uses the 4 times slower setting.
       - if: matrix.part == 'speed'
         run: node app/speed.test.mjs 4
