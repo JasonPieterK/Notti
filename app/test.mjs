@@ -1,8 +1,9 @@
 // Checks the app in a phone-size browser. Run: node app/test.mjs [folder for screenshots, or ""] [part: 1 or 2]
 // The two parts do not need each other, so they can run at the same time.
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import * as T from './web/transfer.js';
@@ -14,11 +15,14 @@ const server = createServer(async (q, r) => {
   try { const b = await readFile(new URL(p, root)); r.writeHead(200, { 'content-type': types[extname(p)] }).end(b); } catch { r.writeHead(404).end(); }
 }).listen(0);
 const url = `http://localhost:${server.address().port}/`;
-const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
-const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, locale: 'en-US', permissions: ['microphone'], reducedMotion: 'reduce' }); // movement has its own test, motion.test.mjs
+// A profile on disk, like a person has. Chromium 153 stops when a page in a private window reads a kept folder from its database.
+const profile = await mkdtemp(join(tmpdir(), 'notti-'));
+const browser = await chromium.launch(); // for the second person
+const ctx = await chromium.launchPersistentContext(profile, { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, locale: 'en-US', permissions: ['microphone'], reducedMotion: 'reduce' }); // movement has its own test, motion.test.mjs
 ctx.setDefaultTimeout(6000);
 const p = await ctx.newPage(), problems = [];
 p.on('pageerror', e => problems.push(e.stack)); p.on('console', m => m.type() === 'error' && problems.push(m.text()));
+p.on('crash', () => problems.push('the page crashed')); ctx.on('close', () => problems.push('the browser stopped'));
 const shot = async n => { await p.waitForTimeout(shots ? 450 : 100); if (shots) await p.screenshot({ path: `${shots}/${n}.png` }); };
 const tap = name => p.getByRole('button', { name, exact: true }).click();
 const filter = async name => { await p.locator('[data-filter]').click(); await p.locator('.sheet .pk', { hasText: name }).click(); await p.waitForTimeout(400); };
@@ -36,7 +40,7 @@ const inMenu = async name => {
 };
 const body = () => p.locator('.body > .b').evaluateAll(l => l.map(b => [b.dataset.t, b.innerText.trim()]));
 let now = 1;
-const step = async (name, f) => { if (part && part !== now) return; try { await f(); console.log('ok  ', name); } catch (e) { if (shots) await p.screenshot({ path: `${shots}/FAIL.png` }); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
+const step = async (name, f) => { if (part && part !== now) return; try { await f(); console.log('ok  ', name); } catch (e) { if (shots) await p.screenshot({ path: `${shots}/FAIL.png` }).catch(() => {}); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
 
 try {
   await step('introduction', async () => {
@@ -508,4 +512,4 @@ await tap('Get started');
   });
   assert.deepEqual(problems, []);
   console.log('all good');
-} finally { await browser.close(); server.close(); }
+} finally { await ctx.close(); await browser.close(); server.close(); await rm(profile, { recursive: true, force: true }); }

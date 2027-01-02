@@ -1,5 +1,6 @@
 // Sign-in and sync with the server in config.js. Pages and files are encrypted before they leave the device.
 import { SERVER } from './config.js';
+import { lang } from './i18n.js';
 import * as st from './store.js';
 import * as C from './crypto.js';
 
@@ -35,7 +36,17 @@ async function send(path, { method = 'GET', json, bytes, token } = {}) {
     body: bytes || (json && JSON.stringify(json)),
   });
   if (r.ok) return r;
-  throw Object.assign(Error(`server ${r.status}`), { status: r.status, body: await r.text().catch(() => '') });
+  const body = await r.text().catch(() => '');
+  let more = {};
+  try { more = JSON.parse(body) || {}; } catch { /* not from Notti's server */ }
+  throw Object.assign(Error(`server ${r.status}`), { status: r.status, body, more });
+}
+/** What goes with each account request: the language for emails, and a random id so the server can tell a new device. */
+let device;
+async function about() {
+  device ||= await st.kvGet('device');
+  if (!device) await st.kvPut('device', device = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''));
+  return { device, lang: lang.now };
 }
 async function keepSession(d) {
   session = { access: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000, user: d.user.id, email: d.user.email };
@@ -44,7 +55,7 @@ async function keepSession(d) {
 async function call(path, options, retried) {
   if (!session) throw Error('signed out');
   if (session.expires < Date.now() + 60000) {
-    try { await keepSession(await (await send('/auth/v1/token?grant_type=refresh_token', { method: 'POST', json: { refresh_token: session.refresh } })).json()); }
+    try { await keepSession(await (await send('/auth/v1/token?grant_type=refresh_token', { method: 'POST', json: { refresh_token: session.refresh, ...await about() } })).json()); }
     catch (e) { if (e.status === 400 || e.status === 401) await signOut(); throw e; }
   }
   try { return await send(path, { ...options, token: session.access }); }
@@ -57,18 +68,29 @@ async function call(path, options, retried) {
 }
 
 // ---- Sign in, password, sign out
-export const sendCode = email => send('/auth/v1/otp', { method: 'POST', json: { email, create_user: true } });
-export async function verify(email, code) {
-  await keepSession(await (await send('/auth/v1/verify', { method: 'POST', json: { type: 'email', email, token: code } })).json());
-  // Another account starts from nothing; the same one carries on.
+const post = async (path, json) => send(path, { method: 'POST', json: { ...json, ...await about() } });
+/** One step of signing in. Gives { need: … } when the server asks for another step, or { stays } once signed in. */
+async function step(path, json) {
+  let d;
+  try { d = await (await post(path, json)).json(); }
+  catch (e) { if (e.status === 428 && e.more.need) return e.more; throw e; }
+  await keepSession(d);
   await signedIn();
+  return { stays: !!d.stays };
 }
+/** Gives the id of this code. It goes back with the code, so nobody else can use up its tries. */
+export const sendCode = async email => (await (await post('/auth/v1/otp', { email, create_user: true })).json()).id;
+export const verify = (email, code, id, forgot) => step('/auth/v1/verify', { type: 'email', email, token: code, ...(id && { id }), ...(forgot && { forgot }) });
+export const signUp = (ticket, birth) => step('/auth/v1/signup', { ticket, birth, terms: true });
+export const secondStep = (ticket, code) => step('/auth/v1/second', { ticket, code });
+export const resendSecond = ticket => post('/auth/v1/second/resend', { ticket });
+export const linkProvider = (ticket, code) => step('/auth/v1/link', { ticket, code });
+// Another account starts from nothing; the same one carries on.
 async function signedIn() {
   if (state?.user !== session.user) { state = null; key = null; await st.kvPut('vaultKey', null); }
   show();
 }
 // ---- Google, GitHub and email with password
-const post = (path, json) => send(path, { method: 'POST', json });
 /** Where Google and GitHub send the person back: the app, or this web page. */
 const returnTo = () => window.Android ? 'notti://auth' : location.origin + location.pathname;
 /** Which buttons to show. An older server answers 404: then only the emailed code is offered. */
@@ -88,7 +110,7 @@ export async function oauthStart(provider) {
   if (window.Android) Android.openSignIn(url);
   else location.assign(url);
 }
-/** What came back from the browser, if anything: null, 'ok', or why not. */
+/** What came back from the browser, if anything: null, why not, or what step() gives. */
 export async function oauthReturn() {
   if (!ready) return null;
   const link = window.Android ? Android.takeLink?.() : location.search;
@@ -100,21 +122,36 @@ export async function oauthReturn() {
   // A link nobody here asked for does nothing.
   if (!flow) return null;
   if (error) { await st.kvPut('oauth', null); return error; }
-  try { await keepSession(await (await post('/auth/v1/oauth/exchange', { code, verifier: flow.verifier })).json()); }
+  let r;
+  try { r = await step('/auth/v1/oauth/exchange', { code, verifier: flow.verifier }); }
   catch (e) { console.warn('sync', e.message); return e.status ? 'failed' : 'offline'; }
   await st.kvPut('oauth', null);
-  await signedIn();
-  return 'ok';
+  return r;
 }
-/** Signs in and opens the pages with the one password. */
-export async function passwordSignIn(email, password) {
-  await keepSession(await (await post('/auth/v1/password', { email, password: await C.loginProof(email, password) })).json());
-  await signedIn();
-  const row = await vault();
-  if (row) await unlock(row, password);
+export const passwordSignIn = async (email, password) => step('/auth/v1/password', { email, password: await C.loginProof(email, password) });
+// ---- Sign-in and security, for a signed-in person
+const mine = async (path, json) => (await call('/auth/v1/' + path, { method: 'POST', json: { ...json, ...await about() } })).json();
+export const account = async () => (await call('/auth/v1/account')).json();
+/** Mails a code. { app: true } means the authenticator code is needed too. */
+export const proveStart = () => mine('prove/start');
+export const prove = v => mine('prove', v);
+export const secondEmail = () => mine('second/email');
+export const secondApp = () => mine('second/app');
+export const secondAppConfirm = code => mine('second/app/confirm', { code });
+export const secondOff = () => mine('second/off');
+export const newBackups = () => mine('second/backups');
+export const changeEmail = email => mine('email', { email });
+/** After the link in the new mailbox was opened. The password is checked here first, because the server cannot. */
+export async function finishEmail(email, password) {
+  await C.openVault(await vault(), password);
+  await setPassword(password); // accounts from before passwords could sign in have none on the server yet
+  await mine('email/finish', { password: await C.loginProof(session.email, password), next: await C.loginProof(email, password) });
+  await signOut();
 }
+export async function signOutEverywhere() { await mine('everywhere'); await signOut(); }
+export async function deleteAccount() { await mine('delete'); await signOut(); }
 async function setPassword(password, byPassword) {
-  await call('/auth/v1/password/set', { method: 'POST', json: { password: await C.loginProof(session.email, password), ...(byPassword && { by_password: byPassword }) } });
+  await call('/auth/v1/password/set', { method: 'POST', json: { password: await C.loginProof(session.email, password), ...(byPassword && { by_password: byPassword }), ...await about() } });
 }
 /** After the recovery key: a new password for sign-in and for the pages. Signs the other devices out. */
 export async function resetPassword(row, recovery, password) {

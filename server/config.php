@@ -4,6 +4,10 @@ return [
     'allow' => [],
     // Sender of the code emails. Empty means noreply@your-domain.
     'from' => '',
+    // The address of this folder, such as 'https://example.com/notti-sync'. Links in emails use it. Empty means the address of the request.
+    'url' => '',
+    // Most code emails in an hour to people who have not signed in on that device before. Keep it under your hosting's limit.
+    'mails' => 100,
     // Where data is kept. Empty means the folder notti-data in your home folder.
     'data' => '',
     // Most bytes for each person.
