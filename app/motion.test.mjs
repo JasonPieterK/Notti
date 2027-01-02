@@ -22,7 +22,7 @@ const tap = name => p.locator('#app,#layer').getByRole('button', { name, exact: 
 const ghosts = () => p.locator('.ghost').count();
 /** Clicks and counts, in the same moment, what moves. */
 const moving = sel => p.evaluate(s => { const b = document.querySelector(s); b.click(); return { all: document.getAnimations().filter(a => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation)).length, ghosts: document.querySelectorAll('.ghost').length }; }, sel);
-const step = async (name, f) => { try { await f(); console.log('ok  ', name); } catch (e) { await shot('FAIL-motion'); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
+const step = async (name, f) => { try { await f(); console.log('ok  ', name); } catch (e) { await shot('FAIL-motion').catch(() => {}); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
 try {
   await step('splash: a still logo, no mascot', async () => {
     await p.goto(url, { waitUntil: 'commit' }); await p.locator('#splash .masc').waitFor({ state: 'attached' }); await p.waitForTimeout(250); await shot('m1-splash');

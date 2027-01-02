@@ -19,7 +19,7 @@ const p = await ctx.newPage(), problems = [];
 p.on('pageerror', e => problems.push(e.stack)); p.on('console', m => m.type() === 'error' && problems.push(m.text()));
 const shot = async n => { if (shots) await p.screenshot({ path: `${shots}/${n}.png` }); };
 const tap = name => p.locator('#app,#layer').getByRole('button', { name, exact: true }).click();
-const step = async (name, f) => { try { await f(); console.log('ok  ', name); } catch (e) { await shot('FAIL-graph'); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
+const step = async (name, f) => { try { await f(); console.log('ok  ', name); } catch (e) { await shot('FAIL-graph').catch(() => {}); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
 const calm = async () => { // the dots settle, then stop: at most 6 seconds
   await p.waitForTimeout(1800);
   for (let i = 0, was; i < 10; i++) { const now = await picture(); if (now === was) return; was = now; await p.waitForTimeout(400); }

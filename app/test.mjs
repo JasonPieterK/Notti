@@ -19,6 +19,7 @@ const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, ha
 ctx.setDefaultTimeout(6000);
 const p = await ctx.newPage(), problems = [];
 p.on('pageerror', e => problems.push(e.stack)); p.on('console', m => m.type() === 'error' && problems.push(m.text()));
+p.on('crash', () => problems.push('the page crashed')); browser.on('disconnected', () => problems.push('the browser stopped'));
 const shot = async n => { await p.waitForTimeout(shots ? 450 : 100); if (shots) await p.screenshot({ path: `${shots}/${n}.png` }); };
 const tap = name => p.getByRole('button', { name, exact: true }).click();
 const filter = async name => { await p.locator('[data-filter]').click(); await p.locator('.sheet .pk', { hasText: name }).click(); await p.waitForTimeout(400); };
@@ -36,7 +37,7 @@ const inMenu = async name => {
 };
 const body = () => p.locator('.body > .b').evaluateAll(l => l.map(b => [b.dataset.t, b.innerText.trim()]));
 let now = 1;
-const step = async (name, f) => { if (part && part !== now) return; try { await f(); console.log('ok  ', name); } catch (e) { if (shots) await p.screenshot({ path: `${shots}/FAIL.png` }); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
+const step = async (name, f) => { if (part && part !== now) return; try { await f(); console.log('ok  ', name); } catch (e) { if (shots) await p.screenshot({ path: `${shots}/FAIL.png` }).catch(() => {}); console.error('FAIL', name); console.error(e.message, problems.join('\n')); throw e; } };
 
 try {
   await step('introduction', async () => {
