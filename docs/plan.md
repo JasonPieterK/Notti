@@ -16,7 +16,7 @@ Status: approved. Steps 1 to 4 are in the first Android test app.
 | Editing together | At launch. The browser checks for changes every 2 to 3 seconds (proposed) |
 | AI search | Runs on the device |
 | Limits | None shown. A hidden guard slows extreme use |
-| Sign-in | Google, GitHub, email code |
+| Sign-in | Google, GitHub, email code, password. Optional second step. Accounts are for 18 and older; Notti without an account is for everyone |
 | Languages | English, Indonesian |
 | Settings | One page with grouped sections |
 | Look | Same layout as Notion, so Notion users know it. Name, logo and art are Notti's own. Black and white pages, one accent colour that the user picks, and a soft colour for each template group |
