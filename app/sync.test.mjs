@@ -52,7 +52,7 @@ const browser = await chromium.launch(), problems = [];
 async function device() {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, locale: 'en-US', reducedMotion: 'reduce' });
   ctx.setDefaultTimeout(8000);
-  await ctx.route('**/config.js', r => r.fulfill({ contentType: 'text/javascript', body: `export const SERVER = '${API}';` }));
+  await ctx.route('**/config.js', r => r.fulfill({ contentType: 'text/javascript', body: `export const SERVER = '${API}', TERMS = 'REPLACE_ME_TERMS_URL';` }));
   ctx.on('request', q => sent.push(q.postDataBuffer()?.toString('latin1') || ''));
   const p = await ctx.newPage();
   p.on('pageerror', e => problems.push(e.stack));
@@ -69,6 +69,8 @@ async function signIn(p) {
   await settings(p); await tap(p, 'Sign in to sync');
   await field(p, 'Email', 'a@example.com'); await tap(p, 'Send code');
   await p.locator('#layer').getByLabel('Code', { exact: true }).waitFor(); await field(p, 'Code', await code()); await tap(p, 'Continue');
+  await p.locator('#layer').getByText(/Create your account|The password that locks|Make a password/).first().waitFor();
+  if (await p.getByLabel('Birth date').isVisible()) { await field(p, 'Birth date', '1990-05-04'); await p.getByText('I agree to the terms of use').click(); await shot(p, 's1b-age'); await tap(p, 'Create account'); }
 }
 const synced = async p => { await settings(p); await tap(p, 'Sync now'); await p.getByText(/Last synced/).waitFor(); await p.waitForTimeout(400); };
 const read = p => p.evaluate(async () => {
@@ -193,7 +195,11 @@ try {
       return { status: r.status, body: r.headers.get('content-type') === 'application/json' && bytes.length ? JSON.parse(bytes) : bytes };
     };
     const ask = email => api('/auth/v1/otp', { json: { email } });
-    const signIn = async email => { await ask(email); return (await api('/auth/v1/verify', { json: { email, token: await code() } })).body; };
+    const signIn = async email => {
+      await ask(email);
+      const r = await api('/auth/v1/verify', { json: { email, token: await code() } });
+      return r.status === 200 ? r.body : (await api('/auth/v1/signup', { json: { ticket: r.body.ticket, birth: '1990-05-04', terms: true } })).body;
+    };
     await ask('c@example.com');
     const right = await code(), wrong = right === '000000' ? '111111' : '000000';
     for (let i = 0; i < 5; i++) assert.equal((await api('/auth/v1/verify', { json: { email: 'c@example.com', token: wrong } })).status, 403);
@@ -265,10 +271,13 @@ try {
     };
     const swap = async (code, v = verifier) => { const r = await fetch(`${API}/auth/v1/oauth/exchange`, { method: 'POST', body: JSON.stringify({ code, verifier: v }) }); return { status: r.status, body: await r.json() }; };
     const before = count('users'), mine = sql("SELECT id FROM users WHERE email = 'a@example.com'")[0].id;
+    const post = async (path, json) => { const r = await fetch(API + path, { method: 'POST', body: JSON.stringify(json) }); return { status: r.status, body: await r.json() }; };
     for (const p of ['google', 'github']) {
       const { code: c } = await go(p, 'a');
       assert.equal((await swap(c, 'x'.repeat(43))).status, 403);
-      const got = await swap(c);
+      const first = await swap(c);
+      assert.equal(first.status, 428); assert.equal(first.body.need, 'link', 'an emailed code decides');
+      const got = await post('/auth/v1/link', { ticket: first.body.ticket, code: await code() });
       assert.equal(got.status, 200); assert.equal(got.body.user.id, mine, 'same email, same account');
       assert.equal((await swap(c)).status, 403, 'code used twice');
     }
@@ -276,7 +285,10 @@ try {
     assert.deepEqual(await go('google', 'unchecked'), { error: 'noemail' });
     assert.deepEqual(await go('github', 'unchecked'), { error: 'noemail' });
     assert.equal((await go('google', 'a', 'https://evil.example/')).status, 400);
-    const fresh = await swap((await go('github', 'new')).code);
+    assert.equal((await swap((await go('google', 'a')).code)).body.user.id, mine, 'linked now: no code');
+    const ask = await swap((await go('github', 'new')).code);
+    assert.equal(ask.body.need, 'signup');
+    const fresh = await post('/auth/v1/signup', { ticket: ask.body.ticket, birth: '1990-05-04', terms: true });
     assert.equal(fresh.body.user.email, 'new@example.com'); assert.equal(count('users'), before + 1);
   });
   assert.deepEqual(problems, []);
