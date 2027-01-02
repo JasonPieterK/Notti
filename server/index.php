@@ -26,7 +26,7 @@ set_exception_handler(function ($e) {
 
 $config = ['data' => '', 'from' => '', 'allow' => [], 'quota' => 1024 * 1024 * 1024,
     'google_id' => '', 'google_secret' => '', 'github_id' => '', 'github_secret' => '',
-    'url' => '', 'web' => [], 'endpoints' => []];
+    'url' => '', 'web' => [], 'mails' => 100, 'endpoints' => []];
 if (is_file(__DIR__ . '/config.php')) $config = array_merge($config, require __DIR__ . '/config.php');
 
 // ---- Data lives in the home folder, outside the website.
@@ -62,6 +62,31 @@ if (!$db->query("SELECT 1 FROM sqlite_master WHERE name = 'grants'")->fetch()) {
         CREATE TABLE IF NOT EXISTS passwords (user_id TEXT PRIMARY KEY, hash TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS flows (state TEXT PRIMARY KEY, provider TEXT NOT NULL, verifier TEXT NOT NULL, challenge TEXT NOT NULL, back TEXT NOT NULL, expires INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS grants (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, challenge TEXT NOT NULL, expires INTEGER NOT NULL);');
+}
+// Added with second steps, sign-in history, email change and account deletion. Older databases get these too, and nobody is signed out.
+if ((int) $db->query('PRAGMA user_version')->fetchColumn() < 1) {
+    locked(function () use ($db) {
+        if ((int) $db->query('PRAGMA user_version')->fetchColumn() >= 1) return;
+        $now = time();
+        foreach (['users' => ['created', 'terms', 'delete_at'], 'sessions' => ['started', 'proved'], 'identities' => ['at']] as $table => $names) {
+            foreach ($names as $n) $db->exec("ALTER TABLE $table ADD COLUMN $n INTEGER NOT NULL DEFAULT 0");
+        }
+        foreach (['provider', 'pid', 'email'] as $n) $db->exec("ALTER TABLE grants ADD COLUMN $n TEXT NOT NULL DEFAULT ''");
+        $db->exec("UPDATE sessions SET started = $now, refresh_expires = MIN(refresh_expires, $now + 30 * 86400)");
+        $db->exec('DELETE FROM codes'); // these lived ten minutes; mail_codes takes over
+        $db->exec('CREATE TABLE mail_codes (id TEXT PRIMARY KEY, email TEXT NOT NULL, hash TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL, ip TEXT NOT NULL, old_app INTEGER NOT NULL);
+            CREATE TABLE tickets (id TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT NOT NULL, email TEXT NOT NULL, provider TEXT NOT NULL, pid TEXT NOT NULL, how TEXT NOT NULL, mailed INTEGER NOT NULL, expires INTEGER NOT NULL);
+            CREATE TABLE strikes (who TEXT NOT NULL, at INTEGER NOT NULL);
+            CREATE INDEX strikes_who ON strikes (who, at);
+            CREATE TABLE second (user_id TEXT PRIMARY KEY, kind TEXT NOT NULL, secret TEXT NOT NULL, step INTEGER NOT NULL, at INTEGER NOT NULL);
+            CREATE TABLE second_new (user_id TEXT PRIMARY KEY, secret TEXT NOT NULL, expires INTEGER NOT NULL);
+            CREATE TABLE backups (user_id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (user_id, hash));
+            CREATE TABLE logins (user_id TEXT NOT NULL, at INTEGER NOT NULL, how TEXT NOT NULL, device TEXT NOT NULL, net TEXT NOT NULL);
+            CREATE INDEX logins_user ON logins (user_id, at);
+            CREATE TABLE known (user_id TEXT NOT NULL, what TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (user_id, what));
+            CREATE TABLE changes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, old TEXT NOT NULL, new TEXT NOT NULL, expires INTEGER NOT NULL, opened INTEGER NOT NULL, done INTEGER NOT NULL, undo TEXT NOT NULL, old_hash TEXT NOT NULL, old_lock TEXT NOT NULL, old_salt TEXT NOT NULL);
+            PRAGMA user_version = 1');
+    });
 }
 function run(string $sql, array $args = []): PDOStatement
 {
@@ -100,8 +125,10 @@ function body(): string
 }
 function input(): array
 {
+    global $lang;
     $d = json_decode(body(), true);
     if (!is_array($d)) fail(400);
+    if (($d['lang'] ?? '') === 'id') $lang = 'id';
     return $d;
 }
 function text(array $d, string $k, int $max): string
@@ -115,16 +142,18 @@ function token(): string
     return strpos($h, 'Bearer ') === 0 ? substr($h, 7) : '';
 }
 function secret(): string { return bin2hex(random_bytes(32)); }
-function session(string $user, string $email, string $refresh = ''): array
+const IDLE = 30 * 86400;  // a session ends after this long without use,
+const LONGEST = 180 * 86400; // and after this long in any case
+const PROVED = 600;       // how long "it is really you" counts
+/** $mailed: this sign-in also proved that the person reads the account's email now. */
+function session(string $user, string $email, bool $mailed): array
 {
     $access = secret();
+    $refresh = secret();
     $now = time();
-    if ($refresh === '') {
-        $refresh = secret();
-        run('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)', [hash('sha256', $access), $now + 3600, hash('sha256', $refresh), $now + 90 * 86400, $user]);
-    } else {
-        run('UPDATE sessions SET access = ?, access_expires = ?, refresh_expires = ? WHERE refresh = ?', [hash('sha256', $access), $now + 3600, $now + 90 * 86400, hash('sha256', $refresh)]);
-    }
+    run('DELETE FROM sessions WHERE refresh_expires < ?', [$now]);
+    run('INSERT INTO sessions (access, access_expires, refresh, refresh_expires, user_id, started, proved) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [hash('sha256', $access), $now + 3600, hash('sha256', $refresh), $now + IDLE, $user, $now, $mailed ? $now : 0]);
     return ['access_token' => $access, 'refresh_token' => $refresh, 'expires_in' => 3600, 'user' => ['id' => $user, 'email' => $email]];
 }
 function email(array $d): string
@@ -157,7 +186,8 @@ function limit(array $most)
 }
 function account(string $email): string
 {
-    run('INSERT OR IGNORE INTO users VALUES (?, ?)', [bin2hex(random_bytes(16)), $email]);
+    // Made only after the age and terms questions.
+    run('INSERT OR IGNORE INTO users (id, email, created, terms) VALUES (?, ?, ?, ?)', [bin2hex(random_bytes(16)), $email, time(), time()]);
     return run('SELECT id FROM users WHERE email = ?', [$email])->fetchColumn();
 }
 function tell(string $to, string $subject, string $body): bool
@@ -166,6 +196,286 @@ function tell(string $to, string $subject, string $body): bool
     $host = preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['SERVER_NAME'] ?? 'localhost');
     $from = $config['from'] !== '' ? $config['from'] : 'noreply@' . preg_replace('/^www\./', '', $host);
     return mail($to, $subject, $body, "From: Notti <$from>\r\nContent-Type: text/plain; charset=utf-8");
+}
+
+// ---- Codes, second steps, and what happens at each sign-in
+$lang = 'en';
+function say(string $en, string $id): string { global $lang; return $lang === 'id' ? $id : $en; }
+function ip(): string { return $_SERVER['REMOTE_ADDR'] ?? ''; }
+/** The network, not the exact address: this is what the sign-in history keeps. */
+function net(): string
+{
+    $raw = (string) @inet_pton(ip());
+    if (strlen($raw) === 16 && strpos($raw, str_repeat("\0", 10) . "\xff\xff") === 0) $raw = substr($raw, 12);
+    if (strlen($raw) === 4) return inet_ntop(substr($raw, 0, 3) . "\0") . '/24';
+    return strlen($raw) === 16 ? inet_ntop(substr($raw, 0, 6) . str_repeat("\0", 10)) . '/48' : '';
+}
+/** A key of this server alone, beside the database. Short codes are hashed with it and authenticator secrets are locked with it. */
+function serverKey(string $use): string
+{
+    global $dir;
+    static $key = '';
+    $file = $dir . '/server.key';
+    if ($key === '') {
+        // One maker at a time, so two requests cannot make two keys.
+        $f = fopen($file, 'c+b');
+        if (!$f || !flock($f, LOCK_EX)) throw new RuntimeException('cannot open the server key');
+        $key = (string) stream_get_contents($f);
+        if ($key === '') {
+            chmod($file, 0600);
+            $key = random_bytes(32);
+            if (fwrite($f, $key) !== 32 || !fflush($f)) { $key = ''; throw new RuntimeException('cannot save the server key'); }
+        }
+        fclose($f);
+    }
+    // Never replaced by itself: codes and authenticator secrets made with the old one would stop working.
+    if (strlen($key) !== 32) { $key = ''; throw new RuntimeException('server.key is damaged'); }
+    return hash_hmac('sha256', $use, $key, true);
+}
+function shortHash(string $for, string $code): string { return hash_hmac('sha256', $for . ':' . $code, serverKey('codes')); }
+function lockText(string $text, string $for): string
+{
+    $iv = random_bytes(12);
+    $out = openssl_encrypt($text, 'aes-256-gcm', serverKey('secrets'), OPENSSL_RAW_DATA, $iv, $tag, $for);
+    if ($out === false) throw new RuntimeException('cannot encrypt');
+    return base64_encode($iv . $tag . $out);
+}
+function openText(string $text, string $for): string
+{
+    $raw = base64_decode($text);
+    $out = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', serverKey('secrets'), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16), $for);
+    if ($out === false) throw new RuntimeException('cannot decrypt');
+    return $out;
+}
+/** Wrong and other tries, kept a week. */
+function strikes(string $who, int $seconds): int
+{
+    return (int) run('SELECT COUNT(*) FROM strikes WHERE who = ? AND at > ?', [$who, time() - $seconds])->fetchColumn();
+}
+function strike(string $who)
+{
+    run('DELETE FROM strikes WHERE at < ?', [time() - 7 * 86400]);
+    run('INSERT INTO strikes VALUES (?, ?)', [$who, time()]);
+}
+/** The random id the app made for this device, hashed. Empty for an older app. */
+function device(array $d): string
+{
+    $x = $d['device'] ?? '';
+    return is_string($x) && preg_match('/^[a-f0-9]{32}$/D', $x) ? 'd:' . hash('sha256', $x) : '';
+}
+function deviceName(): string
+{
+    $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+    $find = function (array $names) use ($ua): string {
+        foreach ($names as $part => $name) if (strpos($ua, $part) !== false) return $name;
+        return '';
+    };
+    $system = $find(['Android' => 'Android', 'iPhone' => 'iPhone', 'iPad' => 'iPad', 'Windows' => 'Windows', 'Macintosh' => 'Mac', 'CrOS' => 'ChromeOS', 'Linux' => 'Linux']);
+    $app = $find(['; wv)' => 'Notti', 'Edg' => 'Edge', 'OPR/' => 'Opera', 'Firefox/' => 'Firefox', 'Chrome/' => 'Chrome', 'Safari/' => 'Safari']);
+    return implode(', ', array_filter([$app, $system])) ?: '?';
+}
+function isKnown(string $user, string $what): bool
+{
+    return $what !== '' && (bool) run('SELECT 1 FROM known WHERE user_id = ? AND what = ? AND seen > ?', [$user, $what, time() - LONGEST])->fetchColumn();
+}
+function remember(string $user, array $d)
+{
+    foreach ([device($d), 'n:' . net()] as $what) if ($what !== '' && $what !== 'n:') run('INSERT OR REPLACE INTO known VALUES (?, ?, ?)', [$user, $what, time()]);
+    run('DELETE FROM known WHERE seen < ?', [time() - LONGEST]);
+}
+/**
+ * Mails a code for one purpose. $id names that purpose and only its owner can use it, so nobody else can spend its tries.
+ * $oldApp marks a code asked for by an app that does not know about ids.
+ */
+function mailCode(string $id, string $email, int $digits, bool $oldApp = false)
+{
+    $code = '';
+    while (strlen($code) < $digits) $code .= random_int(0, 9);
+    $id = hash('sha256', $id);
+    run('DELETE FROM mail_codes WHERE expires < ?', [time()]);
+    run('INSERT OR REPLACE INTO mail_codes VALUES (?, ?, ?, ?, 0, ?, ?)', [$id, $email, shortHash($id, $code), time() + 900, ip(), $oldApp ? 1 : 0]);
+    $sent = tell($email, say("Notti code: $code", "Kode Notti: $code"), say(
+        "Your Notti code is $code\n\nIt works for 15 minutes. Never give it to anyone. If you did not ask for it, ignore this email.\n",
+        "Kode Notti-mu adalah $code\n\nBerlaku 15 menit. Jangan berikan kepada siapa pun. Jika kamu tidak memintanya, abaikan email ini.\n"));
+    if (!$sent) throw new RuntimeException('mail() failed');
+}
+/** True once for the right code. Five wrong ones end that code, and no other. Call inside locked(). */
+function checkCode(string $hashedId, string $code, bool $keep = false): bool
+{
+    $row = run('SELECT * FROM mail_codes WHERE id = ? AND expires >= ? AND tries < 5', [$hashedId, time()])->fetch();
+    if (!$row) return false;
+    if (!hash_equals($row['hash'], shortHash($hashedId, $code))) {
+        run('UPDATE mail_codes SET tries = tries + 1 WHERE id = ?', [$hashedId]);
+        return false;
+    }
+    if (!$keep) run('DELETE FROM mail_codes WHERE id = ?', [$hashedId]);
+    return true;
+}
+const LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // no 0 O 1 I
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function base32(string $bytes): string
+{
+    $bits = '';
+    foreach (str_split($bytes) as $c) $bits .= str_pad(decbin(ord($c)), 8, '0', STR_PAD_LEFT);
+    $out = '';
+    foreach (str_split($bits, 5) as $five) $out .= BASE32[bindec(str_pad($five, 5, '0'))];
+    return $out;
+}
+/** RFC 6238 with SHA-1, 30 seconds and 6 digits, which every authenticator app knows. */
+function appCode(string $secret, int $step): string
+{
+    $h = hash_hmac('sha1', pack('J', $step), $secret, true);
+    $at = ord($h[19]) & 15;
+    return str_pad((string) ((unpack('N', substr($h, $at, 4))[1] & 0x7fffffff) % 1000000), 6, '0', STR_PAD_LEFT);
+}
+/** The time step a code belongs to, or 0. Only steps after $last count, so no code works twice. */
+function appStep(string $secret, string $code, int $last): int
+{
+    $now = intdiv(time(), 30);
+    for ($step = $now - 1; $step <= $now + 1; $step++) if ($step > $last && hash_equals(appCode($secret, $step), $code)) return $step;
+    return 0;
+}
+function second(string $user): ?array { return run('SELECT * FROM second WHERE user_id = ?', [$user])->fetch() ?: null; }
+/** '' when wrong; 'app', 'email' or 'backup' for what was right; 'slow' at a limit. Call inside locked(). */
+function checkSecond(array $has, string $code, string $mailId): string
+{
+    $user = $has['user_id'];
+    if (strikes("2t:$user", 60) >= 8 || strikes("2w:$user", 86400) >= 20 || strikes("2w:$user", 7 * 86400) >= 60) return 'slow';
+    strike("2t:$user");
+    $plain = strtoupper((string) preg_replace('/[\s-]/', '', $code));
+    if (strlen($plain) === 10) {
+        if (run('DELETE FROM backups WHERE user_id = ? AND hash = ?', [$user, shortHash("b:$user", $plain)])->rowCount()) return 'backup';
+    } elseif ($has['kind'] === 'app') {
+        $step = appStep(openText($has['secret'], $user), $plain, (int) $has['step']);
+        if ($step) {
+            run('UPDATE second SET step = ? WHERE user_id = ?', [$step, $user]);
+            return 'app';
+        }
+    } elseif ($mailId !== '' && checkCode($mailId, $plain)) return 'email';
+    strike("2w:$user");
+    return '';
+}
+/** Ten new backup codes. The old ones stop. They are shown once; only their hashes stay here. */
+function newBackups(string $user): array
+{
+    run('DELETE FROM backups WHERE user_id = ?', [$user]);
+    $out = [];
+    while (count($out) < 10) {
+        $c = '';
+        while (strlen($c) < 10) $c .= LETTERS[random_int(0, 31)];
+        run('INSERT OR IGNORE INTO backups VALUES (?, ?)', [$user, shortHash("b:$user", $c)]);
+        $out[] = substr($c, 0, 5) . '-' . substr($c, 5);
+    }
+    return $out;
+}
+/** The step that is still missing. 428 so that an older app shows an error and not an empty account. */
+function need(string $what, array $more = []) { reply(['error' => 428, 'need' => $what] + $more, 428); }
+/** A short-lived pass from one step of a sign-in to the next. */
+function ticket(string $kind, array $v): string
+{
+    $id = secret();
+    run('DELETE FROM tickets WHERE expires < ?', [time()]);
+    run('INSERT INTO tickets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [hash('sha256', $id), $kind, $v['user'] ?? '', $v['email'], $v['provider'] ?? '', $v['pid'] ?? '', $v['how'], empty($v['mailed']) ? 0 : 1, time() + 900]);
+    return $id;
+}
+function useTicket(array $d, string $kind): array
+{
+    $row = run('SELECT * FROM tickets WHERE id = ? AND kind = ? AND expires >= ?', [hash('sha256', text($d, 'ticket', 100)), $kind, time()])->fetch();
+    if (!$row) reply(['error' => 'late'], 403);
+    return $row;
+}
+/** True for the one request that gets to spend this ticket. */
+function spend(array $ticket): bool { return run('DELETE FROM tickets WHERE id = ?', [$ticket['id']])->rowCount() === 1; }
+
+/** The first step was right. Asks for the second one when it is on, or signs in. */
+function arrive(string $user, string $email, string $how, bool $mailed, array $d)
+{
+    $has = second($user);
+    // With email as the second step, reading the account's email was the first step already.
+    if (!$has || ($has['kind'] === 'email' && $mailed)) enter($user, $email, $how, $mailed, $d);
+    // With an authenticator on, an emailed code alone is no way in. "Forgot password" still is, with the authenticator.
+    if ($has['kind'] === 'app' && $how === 'code' && run('SELECT 1 FROM passwords WHERE user_id = ?', [$user])->fetchColumn()) need('password');
+    $id = ticket('second', ['user' => $user, 'email' => $email, 'how' => $how, 'mailed' => $mailed]);
+    if ($has['kind'] === 'email') {
+        limit(["2:$user " . ip() => 5, "2:$user" => 20]);
+        mailCode($id, $email, 8);
+    }
+    need('second', ['kind' => $has['kind'], 'ticket' => $id]);
+}
+/** Signs in: history, a warning for a device and network never seen, and a planned deletion is called off. */
+function enter(string $user, string $email, string $how, bool $mailed, array $d)
+{
+    $now = time();
+    $strange = !isKnown($user, device($d)) && !isKnown($user, 'n:' . net());
+    $out = locked(function () use ($user, $email, $how, $mailed, $d, $now) {
+        $row = run('SELECT created, delete_at FROM users WHERE id = ?', [$user])->fetch();
+        if (!$row) return null;
+        run('UPDATE users SET delete_at = 0 WHERE id = ?', [$user]);
+        remember($user, $d);
+        run('INSERT INTO logins VALUES (?, ?, ?, ?, ?)', [$user, $now, $how, deviceName(), net()]);
+        run('DELETE FROM logins WHERE user_id = ? AND rowid NOT IN (SELECT rowid FROM logins WHERE user_id = ? ORDER BY at DESC, rowid DESC LIMIT 10)', [$user, $user]);
+        return session($user, $email, $mailed) + ['stays' => (int) $row['delete_at'] > 0, 'made' => (int) $row['created'] > $now - 900];
+    });
+    if (!$out) fail(403);
+    if ($strange && !$out['made']) {
+        $what = deviceName() . ', ' . net() . ', ' . gmdate('Y-m-d H:i') . ' UTC';
+        tell($email, say('Notti: new sign-in', 'Notti: masuk dari perangkat baru'), say(
+            "Your Notti account was opened on a new device.\n\n$what\n\nIf this was you, do nothing. If not, open Notti, Settings, Account, Sign-in and security, and choose Sign out everywhere. Then set a new password.\n",
+            "Akun Notti-mu dibuka di perangkat baru.\n\n$what\n\nJika itu kamu, abaikan. Jika bukan, buka Notti, Pengaturan, Akun, Masuk dan keamanan, lalu pilih Keluar di semua perangkat. Setelah itu buat kata sandi baru.\n"));
+    }
+    unset($out['made']);
+    reply($out);
+}
+/** An address that an account gave up in the last week. It can still be taken back with its undo link, so nobody else gets it. */
+function held(string $email, string $butNotBy = ''): bool
+{
+    return (bool) run('SELECT 1 FROM changes WHERE old = ? AND done > ? AND user_id != ?', [$email, time() - 7 * 86400, $butNotBy])->fetchColumn();
+}
+/** Someone with no account yet: age and terms come first. */
+function welcome(string $email, string $how, bool $mailed, string $provider = '', string $pid = '')
+{
+    if (held($email)) reply(['error' => 'held'], 403);
+    need('signup', ['ticket' => ticket('signup', ['email' => $email, 'how' => $how, 'mailed' => $mailed, 'provider' => $provider, 'pid' => $pid])]);
+}
+function userOf(string $email): string { return (string) run('SELECT id FROM users WHERE email = ?', [$email])->fetchColumn(); }
+/** Full years since a date, or -1 when it is no real date. */
+function age(string $birth): int
+{
+    if (!preg_match('/^(\d{4})-(\d\d)-(\d\d)$/D', $birth, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) return -1;
+    $years = (int) gmdate('Y') - (int) $m[1] - (gmdate('m-d') < "$m[2]-$m[3]" ? 1 : 0);
+    return $years > 130 ? -1 : $years;
+}
+/** Takes accounts away whose 30 days are over. Runs with sign-ins and token renewals, so no cron job is needed. */
+function sweep()
+{
+    global $dir;
+    foreach (run('SELECT id FROM users WHERE delete_at > 0 AND delete_at < ? LIMIT 3', [time()])->fetchAll() as $u) {
+        $id = $u['id'];
+        if (!preg_match('/^[a-f0-9]{32}$/D', $id)) continue;
+        $gone = locked(function () use ($id) {
+            // Asked again under the lock: a sign-in may just have kept it.
+            if (!run('DELETE FROM users WHERE id = ? AND delete_at > 0 AND delete_at < ?', [$id, time()])->rowCount()) return false;
+            foreach (['items', 'vaults', 'passwords', 'identities', 'sessions', 'grants', 'tickets', 'second', 'second_new', 'backups', 'logins', 'known', 'changes'] as $table) run("DELETE FROM $table WHERE user_id = ?", [$id]);
+            return true;
+        });
+        if (!$gone) continue;
+        foreach (glob($dir . '/files/' . $id . '/*') ?: [] as $f) if (is_file($f)) unlink($f);
+        @rmdir($dir . '/files/' . $id);
+    }
+}
+/** A small web page for links in emails. Nothing happens until the button is pressed, because mail scanners open links too. */
+function page(string $title, string $text, string $token = '', string $button = '', int $status = 200)
+{
+    global $lang;
+    http_response_code($status);
+    header('Content-Type: text/html; charset=utf-8');
+    header('Referrer-Policy: no-referrer');
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    $h = function (string $x): string { return htmlspecialchars($x, ENT_QUOTES, 'UTF-8'); };
+    $form = $token === '' ? '' : '<form method="post"><input type="hidden" name="t" value="' . $h($token) . '"><input type="hidden" name="l" value="' . $lang . '"><button>' . $h($button) . '</button></form>';
+    exit('<!doctype html><html lang="' . $lang . '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Notti</title>'
+        . '<style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui,sans-serif;max-width:420px;margin:14vh auto;padding:0 24px}h1{font-size:24px;line-height:1.3}button{font:600 17px system-ui,sans-serif;width:100%;min-height:52px;border:0;border-radius:12px;background:CanvasText;color:Canvas;margin-top:12px}</style>'
+        . '<h1>' . $h($title) . '</h1><p>' . $h($text) . '</p>' . $form . '</html>');
 }
 
 // ---- Google and GitHub
@@ -304,33 +614,92 @@ if (preg_match('~^GET auth/oauth/(google|github)(/callback)?$~D', $route, $o)) {
     // Already linked stays the same account, even if the address at the provider changed.
     $user = run('SELECT u.id, u.email FROM identities i JOIN users u ON u.id = i.user_id WHERE i.provider = ? AND i.pid = ?', [$p, $pid])->fetch();
     if (!$user) {
-        // Linked by email only when the provider checked it, and only plain ASCII, so no look-alike matches.
+        // Only an address the provider checked, and only plain ASCII, so no look-alike matches.
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || preg_match('/[^\x21-\x7e]/', $email)) back($to, ['error' => 'noemail']);
-        if (!allowed($email)) back($to, ['error' => 'denied']);
-        $old = run('SELECT 1 FROM users WHERE email = ?', [$email])->fetchColumn();
-        $user = ['id' => account($email), 'email' => $email];
-        run('INSERT OR REPLACE INTO identities VALUES (?, ?, ?)', [$p, $pid, $user['id']]);
-        if ($old) tell($email, 'Notti: ' . NAMES[$p] . ' sign-in added', NAMES[$p] . " can now sign in to your Notti account.\n\nIf this was not you, sign in with an emailed code and change your password.\n");
+        $user = ['id' => '', 'email' => $email]; // the app goes on with a new account, or with a code to link an old one
     }
     if (!allowed($user['email'])) back($to, ['error' => 'denied']);
     $code = secret();
     run('DELETE FROM grants WHERE expires < ?', [time()]);
-    run('INSERT INTO grants VALUES (?, ?, ?, ?)', [hash('sha256', $code), $user['id'], $flow['challenge'], time() + 120]);
+    run('INSERT INTO grants (code, user_id, challenge, expires, provider, pid, email) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [hash('sha256', $code), $user['id'], $flow['challenge'], time() + 120, $p, $pid, $user['email']]);
     back($to, ['code' => $code]);
 }
 if ($route === 'POST auth/oauth/exchange') {
     $d = input();
     $code = hash('sha256', text($d, 'code', 100));
     $verifier = text($d, 'verifier', 128);
-    $out = locked(function () use ($code, $verifier) {
-        $row = run('SELECT g.challenge, u.id, u.email FROM grants g JOIN users u ON u.id = g.user_id WHERE g.code = ? AND g.expires > ?', [$code, time()])->fetch();
+    $row = locked(function () use ($code, $verifier) {
+        $row = run('SELECT * FROM grants WHERE code = ? AND expires > ?', [$code, time()])->fetch();
         // A wrong secret leaves the code in place for the app that has the right one.
         if (!$row || !hash_equals($row['challenge'], base64url(hash('sha256', $verifier, true)))) return null;
         run('DELETE FROM grants WHERE code = ?', [$code]);
-        return session($row['id'], $row['email']);
+        return $row;
     });
-    if (!$out) fail(403);
-    reply($out);
+    if (!$row) fail(403);
+    if ($row['user_id'] !== '') arrive($row['user_id'], (string) run('SELECT email FROM users WHERE id = ?', [$row['user_id']])->fetchColumn(), $row['provider'], false, $d);
+    $user = userOf($row['email']);
+    if ($user === '') welcome($row['email'], $row['provider'], false, $row['provider'], $row['pid']);
+    // An account with this address exists: a code sent there decides if the two belong together.
+    limit(["l:$user " . ip() => 5, "l:$user" => 20]);
+    $id = ticket('link', ['user' => $user, 'email' => $row['email'], 'how' => $row['provider'], 'provider' => $row['provider'], 'pid' => $row['pid']]);
+    mailCode($id, $row['email'], 6);
+    need('link', ['ticket' => $id, 'email' => $row['email']]);
+}
+if ($route === 'POST auth/link') {
+    $d = input();
+    $code = text($d, 'code', 20);
+    $t = useTicket($d, 'link');
+    $ok = locked(function () use ($t, $code) {
+        if (!checkCode($t['id'], $code) || !spend($t)) return false;
+        run('INSERT OR REPLACE INTO identities (provider, pid, user_id, at) VALUES (?, ?, ?, ?)', [$t['provider'], $t['pid'], $t['user_id'], time()]);
+        return true;
+    });
+    if (!$ok) fail(403);
+    $name = NAMES[$t['provider']];
+    tell($t['email'], say("Notti: $name sign-in added", "Notti: masuk dengan $name ditambahkan"), say(
+        "$name can now sign in to your Notti account.\n\nIf this was not you, sign in with an emailed code and change your password.\n",
+        "$name sekarang bisa masuk ke akun Notti-mu.\n\nJika itu bukan kamu, masuk dengan kode email dan ganti kata sandimu.\n"));
+    arrive($t['user_id'], $t['email'], $t['how'], true, $d);
+}
+if ($route === 'POST auth/signup') {
+    $d = input();
+    $age = age(text($d, 'birth', 10));
+    if ($age < 0 || ($d['terms'] ?? false) !== true) fail(400);
+    $t = useTicket($d, 'signup');
+    // The birth date is used in the line above and nowhere else. It is not stored.
+    if (!spend($t)) fail(403);
+    if ($age < 18) reply(['error' => 'age'], 403);
+    $made = locked(function () use ($t) {
+        if (userOf($t['email']) !== '') return ''; // made on another device in the meantime
+        $user = account($t['email']);
+        if ($t['provider'] !== '') run('INSERT OR REPLACE INTO identities (provider, pid, user_id, at) VALUES (?, ?, ?, ?)', [$t['provider'], $t['pid'], $user, time()]);
+        return $user;
+    });
+    if ($made === '') reply(['error' => 'late'], 403);
+    enter($made, $t['email'], $t['how'], (bool) $t['mailed'], $d);
+}
+if ($route === 'POST auth/second') {
+    $d = input();
+    $code = text($d, 'code', 20);
+    $t = useTicket($d, 'second');
+    $has = second($t['user_id']);
+    $ok = $has ? locked(function () use ($has, $t, $code) {
+        $ok = checkSecond($has, $code, $t['id']);
+        return $ok === '' || $ok === 'slow' || spend($t) ? $ok : '';
+    }) : ''; // switched off in the meantime: start again
+    if ($ok === 'slow') fail(429);
+    if ($ok === '') fail(403);
+    enter($t['user_id'], $t['email'], $t['how'], $t['mailed'] || $ok === 'email', $d);
+}
+if ($route === 'POST auth/second/resend') {
+    $d = input();
+    $t = useTicket($d, 'second');
+    $has = second($t['user_id']);
+    if (!$has || $has['kind'] !== 'email') fail(400);
+    limit(['2:' . $t['user_id'] . ' ' . ip() => 5, '2:' . $t['user_id'] => 20]);
+    mailCode(text($d, 'ticket', 100), $t['email'], 8);
+    reply(new stdClass());
 }
 if ($route === 'POST auth/password') {
     // What arrives is made from the password on the device. The password itself never does.
@@ -343,56 +712,94 @@ if ($route === 'POST auth/password') {
     // An unknown address costs the same time and gets the same answer.
     $ok = password_verify($proof, $row ? $row['hash'] : '$2y$10$8iAEC6qsfsFaSQC5OyB/m.gVjEEMzbruZHrLPhkqKem9ouzLIuX86');
     if (!$row || !$ok || !allowed($email)) fail(403);
-    reply(session($row['id'], $email));
+    arrive($row['id'], $email, 'password', false, $d);
 }
 if ($route === 'POST auth/otp') {
-    $email = email(input());
+    $d = input();
+    $email = email($d);
     if (!allowed($email)) fail(403);
-    $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-    locked(function () use ($email, $code) {
-        $now = time();
-        run('DELETE FROM sends WHERE at < ?', [$now - 3600]);
-        // For each hour: one address, one network, everyone together.
-        foreach (['e:' . $email => 5, 'i:' . ($_SERVER['REMOTE_ADDR'] ?? '') => 20, 'all' => 100] as $who => $most) {
-            if ((int) run('SELECT COUNT(*) FROM sends WHERE who = ?', [$who])->fetchColumn() >= $most) {
-                global $db;
-                $db->exec('ROLLBACK');
-                fail(429);
-            }
-            run('INSERT INTO sends VALUES (?, ?)', [$who, $now]);
-        }
-        // A new code does not give five new guesses while the old one is still live.
-        $tries = (int) run('SELECT tries FROM codes WHERE email = ? AND expires >= ?', [$email, $now])->fetchColumn();
-        run('INSERT OR REPLACE INTO codes VALUES (?, ?, ?, ?)', [$email, password_hash($code, PASSWORD_DEFAULT), $now + 600, $tries]);
-    });
-    $sent = tell($email, "Notti code: $code", "Your Notti sign-in code is $code\n\nIt works for 10 minutes. If you did not ask for it, ignore this email.\n");
-    if (!$sent) throw new RuntimeException('mail() failed');
-    reply(new stdClass());
+    // For each hour. Someone who keeps asking for codes uses up only their own network's share and the strangers' share:
+    // a device that has signed in to this account before has a share of its own.
+    $user = userOf($email);
+    $device = device($d);
+    limit($user !== '' && isKnown($user, $device) ? ["e:$email $device" => 5]
+        : ["e:$email " . ip() => 5, "e:$email" => 30, 'i:' . ip() => 20, 'all' => (int) $config['mails']]);
+    // Many wrong codes for one address in a day: longer codes, so guessing stays hopeless and nobody is locked out.
+    $id = secret();
+    mailCode($id, $email, strikes("cw:$email", 86400) >= 20 ? 8 : 6, $device === '');
+    reply(['id' => $id]); // the same for an address with and without an account
 }
 if ($route === 'POST auth/verify') {
     $d = input();
     $email = email($d);
     $code = text($d, 'token', 10);
-    $out = locked(function () use ($email, $code) {
-        $row = run('SELECT * FROM codes WHERE email = ?', [$email])->fetch();
-        if (!$row || $row['expires'] < time() || $row['tries'] >= 5) return null;
-        if (!password_verify($code, $row['hash'])) {
-            run('UPDATE codes SET tries = tries + 1 WHERE email = ?', [$email]);
-            return null;
-        }
-        run('DELETE FROM codes WHERE email = ?', [$email]);
-        $id = account($email);
-        run('DELETE FROM sessions WHERE refresh_expires < ?', [time()]);
-        return session($id, $email);
+    $here = "c:$email " . ip();
+    $given = isset($d['id']) ? hash('sha256', text($d, 'id', 100)) : '';
+    $ok = locked(function () use ($email, $code, $here, $given) {
+        if (strikes($here, 3600) >= 15) return null;
+        // An older app sends no id. It gets the newest code that an older app asked for from the same network address.
+        $id = $given !== '' ? $given : (string) run('SELECT id FROM mail_codes WHERE email = ? AND ip = ? AND old_app = 1 ORDER BY expires DESC, rowid DESC LIMIT 1', [$email, ip()])->fetchColumn();
+        $mine = run('SELECT 1 FROM mail_codes WHERE id = ? AND email = ?', [$id, $email])->fetchColumn();
+        if ($mine && checkCode($id, $code)) return true;
+        strike($here);
+        strike("cw:$email");
+        return false;
     });
-    if (!$out) fail(403);
-    reply($out);
+    if ($ok === null) fail(429);
+    if (!$ok) fail(403);
+    sweep();
+    $user = userOf($email);
+    if ($user === '') welcome($email, 'code', true);
+    arrive($user, $email, ($d['forgot'] ?? false) === true ? 'forgot' : 'code', true, $d);
 }
 if ($route === 'POST auth/token') {
-    $refresh = text(input(), 'refresh_token', 100);
-    $row = run('SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.refresh = ? AND s.refresh_expires > ?', [hash('sha256', $refresh), time()])->fetch();
+    $d = input();
+    $refresh = text($d, 'refresh_token', 100);
+    $now = time();
+    sweep();
+    $row = run('SELECT u.id, u.email, s.started FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.refresh = ? AND s.refresh_expires > ? AND s.started > ?', [hash('sha256', $refresh), $now, $now - LONGEST])->fetch();
     if (!$row) fail(401);
-    reply(session($row['id'], $row['email'], $refresh));
+    $end = (int) $row['started'] + LONGEST;
+    $access = secret();
+    run('UPDATE sessions SET access = ?, access_expires = ?, refresh_expires = ? WHERE refresh = ?', [hash('sha256', $access), min($now + 3600, $end), min($now + IDLE, $end), hash('sha256', $refresh)]);
+    remember($row['id'], $d);
+    reply(['access_token' => $access, 'refresh_token' => $refresh, 'expires_in' => min(3600, $end - $now), 'user' => ['id' => $row['id'], 'email' => $row['email']]]);
+}
+
+// ---- Links in emails about a new address
+if (preg_match('~^(GET|POST) auth/email/(confirm|undo)$~D', $route, $o)) {
+    $from = $o[1] === 'GET' ? $_GET : $_POST;
+    if (($from['l'] ?? '') === 'id') $lang = 'id';
+    $token = isset($from['t']) && is_string($from['t']) && preg_match('/^[a-f0-9]{64}$/D', $from['t']) ? $from['t'] : '';
+    $hash = hash('sha256', $token);
+    $now = time();
+    $late = function () { page(say('This link does not work', 'Tautan ini tidak berfungsi'), say('It is too old or was used already.', 'Sudah terlalu lama atau sudah dipakai.'), '', '', 400); };
+    if ($token === '') $late();
+    if ($o[2] === 'confirm') {
+        $row = run('SELECT * FROM changes WHERE id = ? AND done = 0 AND expires > ?', [$hash, $now])->fetch();
+        if (!$row) $late();
+        if ($o[1] === 'GET') page(say('Use this email for Notti?', 'Pakai email ini untuk Notti?'), $row['new'], $token, say('Yes, use it', 'Ya, pakai'));
+        run('UPDATE changes SET opened = 1 WHERE id = ?', [$hash]);
+        page(say('Almost done', 'Hampir selesai'), say('Go back to Notti and type your password to finish.', 'Kembali ke Notti dan ketik kata sandimu untuk menyelesaikan.'));
+    }
+    $row = run('SELECT * FROM changes WHERE undo = ? AND done > ?', [$hash, $now - 7 * 86400])->fetch();
+    if (!$row) $late();
+    if ($o[1] === 'GET') page(say('Go back to this email?', 'Kembali ke email ini?'), say("Your account will use {$row['old']} again. Every device is signed out.", "Akunmu akan memakai {$row['old']} lagi. Semua perangkat akan keluar."), $token, say('Yes, go back', 'Ya, kembalikan'));
+    $ok = locked(function () use ($row) {
+        $user = $row['user_id'];
+        $other = userOf($row['old']);
+        if ($other !== '' && $other !== $user) return false;
+        run('UPDATE users SET email = ?, delete_at = 0 WHERE id = ?', [$row['old'], $user]);
+        // Everything that was changed after the address goes back too: whoever changed it may have done more.
+        run('INSERT OR REPLACE INTO passwords VALUES (?, ?)', [$user, $row['old_hash']]);
+        run('UPDATE vaults SET by_password = ? WHERE user_id = ? AND salt = ?', [$row['old_lock'], $user, $row['old_salt']]);
+        run('DELETE FROM identities WHERE user_id = ? AND at >= ?', [$user, $row['done']]);
+        if (run('DELETE FROM second WHERE user_id = ? AND at >= ?', [$user, $row['done']])->rowCount()) run('DELETE FROM backups WHERE user_id = ?', [$user]);
+        foreach (['second_new', 'sessions', 'tickets', 'grants', 'changes'] as $table) run("DELETE FROM $table WHERE user_id = ?", [$user]);
+        return true;
+    });
+    if (!$ok) $late();
+    page(say('Your email is back', 'Emailmu sudah kembali'), say('Every device is signed out. Sign in to Notti with this email and the password you had before.', 'Semua perangkat sudah keluar. Masuk ke Notti dengan email ini dan kata sandimu yang sebelumnya.'));
 }
 
 if ($route === 'POST auth/revoke') {
@@ -418,6 +825,163 @@ function used(): int
     return $size;
 }
 
+/** For steps that could take the account away: stops until the person typed a code from their email in the last ten minutes. */
+function proven()
+{
+    if (!run('SELECT 1 FROM sessions WHERE access = ? AND proved > ?', [hash('sha256', token()), time() - PROVED])->fetchColumn()) need('proof');
+}
+$mine = function () use ($uid): string { return (string) run('SELECT email FROM users WHERE id = ?', [$uid])->fetchColumn(); };
+function notice(string $email, string $en, string $id)
+{
+    tell($email, say('Notti: security change', 'Notti: perubahan keamanan'), say(
+        "$en\n\nIf this was not you, open Notti, Settings, Account, Sign-in and security, and choose Sign out everywhere. Then set a new password.\n",
+        "$id\n\nJika itu bukan kamu, buka Notti, Pengaturan, Akun, Masuk dan keamanan, lalu pilih Keluar di semua perangkat. Setelah itu buat kata sandi baru.\n"));
+}
+if ($route === 'GET auth/account') {
+    $has = second($uid);
+    $wait = run('SELECT new FROM changes WHERE user_id = ? AND done = 0 AND expires > ? ORDER BY expires DESC LIMIT 1', [$uid, time()])->fetchColumn();
+    reply(['email' => $mine(), 'second' => $has ? $has['kind'] : '', 'backups' => (int) run('SELECT COUNT(*) FROM backups WHERE user_id = ?', [$uid])->fetchColumn(), 'new_email' => (string) $wait,
+        'logins' => array_map(function ($r) { return ['at' => (int) $r['at'] * 1000] + $r; }, run('SELECT at, how, device, net FROM logins WHERE user_id = ? ORDER BY at DESC, rowid DESC LIMIT 10', [$uid])->fetchAll())]);
+}
+if ($route === 'POST auth/prove/start') {
+    input();
+    limit(["v:$uid" => 5]);
+    mailCode("prove:$uid", $mine(), 6);
+    $has = second($uid);
+    reply(['app' => $has && $has['kind'] === 'app']);
+}
+if ($route === 'POST auth/prove') {
+    $d = input();
+    $code = text($d, 'code', 20);
+    $has = second($uid);
+    $app = $has && $has['kind'] === 'app' ? text($d, 'second', 20) : '';
+    $ok = locked(function () use ($uid, $has, $code, $app) {
+        $id = hash('sha256', "prove:$uid");
+        if (!checkCode($id, $code, true)) return '';
+        $ok = $app === '' ? 'email' : checkSecond($has, $app, '');
+        if ($ok === '' || $ok === 'slow') return $ok;
+        run('DELETE FROM mail_codes WHERE id = ?', [$id]);
+        run('UPDATE sessions SET proved = ? WHERE access = ?', [time(), hash('sha256', token())]);
+        return $ok;
+    });
+    if ($ok === 'slow') fail(429);
+    if ($ok === '') fail(403);
+    reply(new stdClass());
+}
+if ($route === 'POST auth/second/email' || $route === 'POST auth/second/app') {
+    input();
+    proven();
+    // Without a password an authenticator would leave no first step to sign in with.
+    if (!run('SELECT 1 FROM passwords WHERE user_id = ?', [$uid])->fetchColumn()) fail(409);
+    if ($route === 'POST auth/second/email') {
+        $codes = locked(function () use ($uid) {
+            run('INSERT OR REPLACE INTO second VALUES (?, ?, ?, 0, ?)', [$uid, 'email', '', time()]);
+            return newBackups($uid);
+        });
+        notice($mine(), 'Sign-in now also asks for a code from your email.', 'Saat masuk, Notti kini juga meminta kode dari emailmu.');
+        reply(['codes' => $codes]);
+    }
+    $secret = random_bytes(20);
+    run('INSERT OR REPLACE INTO second_new VALUES (?, ?, ?)', [$uid, lockText($secret, $uid), time() + 1800]);
+    $key = base32($secret);
+    reply(['key' => $key, 'link' => 'otpauth://totp/' . rawurlencode('Notti:' . $mine()) . "?secret=$key&issuer=Notti"]);
+}
+if ($route === 'POST auth/second/app/confirm') {
+    $code = (string) preg_replace('/\s/', '', text(input(), 'code', 20));
+    proven();
+    $codes = locked(function () use ($uid, $code) {
+        if (strikes("2t:$uid", 60) >= 8) return 'slow';
+        strike("2t:$uid");
+        $new = (string) run('SELECT secret FROM second_new WHERE user_id = ? AND expires > ?', [$uid, time()])->fetchColumn();
+        $step = $new === '' ? 0 : appStep(openText($new, $uid), $code, 0);
+        if (!$step) return null;
+        run('INSERT OR REPLACE INTO second VALUES (?, ?, ?, ?, ?)', [$uid, 'app', $new, $step, time()]);
+        run('DELETE FROM second_new WHERE user_id = ?', [$uid]);
+        return newBackups($uid);
+    });
+    if ($codes === 'slow') fail(429);
+    if (!$codes) fail(403);
+    notice($mine(), 'Sign-in now also asks for a code from your authenticator app.', 'Saat masuk, Notti kini juga meminta kode dari aplikasi autentikator.');
+    reply(['codes' => $codes]);
+}
+if ($route === 'POST auth/second/backups') {
+    input();
+    proven();
+    if (!second($uid)) fail(409);
+    $codes = locked(function () use ($uid) { return newBackups($uid); });
+    notice($mine(), 'New backup codes were made. The old ones no longer work.', 'Kode cadangan baru dibuat. Kode yang lama tidak berlaku lagi.');
+    reply(['codes' => $codes]);
+}
+if ($route === 'POST auth/second/off') {
+    input();
+    proven();
+    locked(function () use ($uid) { foreach (['second', 'second_new', 'backups'] as $table) run("DELETE FROM $table WHERE user_id = ?", [$uid]); });
+    notice($mine(), 'The second step at sign-in was switched off.', 'Langkah kedua saat masuk dimatikan.');
+    reply(new stdClass());
+}
+if ($route === 'POST auth/everywhere') {
+    input();
+    run('DELETE FROM sessions WHERE user_id = ?', [$uid]);
+    reply(new stdClass());
+}
+if ($route === 'POST auth/email') {
+    $d = input();
+    $new = email($d);
+    proven();
+    $old = $mine();
+    if ($new === $old) fail(400);
+    if (!allowed($new)) reply(['error' => 'denied'], 403);
+    limit(["m:$uid" => 5, "m:$new" => 5]);
+    $token = secret();
+    run('DELETE FROM changes WHERE (user_id = ? AND done = 0) OR (done > 0 AND done < ?)', [$uid, time() - 7 * 86400]);
+    $link = here() . "/auth/v1/email/confirm?t=$token&l=$lang";
+    // The answer never says that an address is taken. That address hears about it instead.
+    if (userOf($new) !== '' || held($new, $uid)) {
+        tell($new, say('Notti: this email is in use', 'Notti: email ini sudah dipakai'), say("Someone wanted to use this email for another Notti account. It already has one, so nothing changed.\n", "Seseorang ingin memakai email ini untuk akun Notti lain. Email ini sudah punya akun, jadi tidak ada yang berubah.\n"));
+        reply(new stdClass());
+    }
+    run('INSERT INTO changes VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)', [hash('sha256', $token), $uid, $old, $new, time() + 86400, '', '', '', '']);
+    if (!tell($new, say('Notti: confirm your new email', 'Notti: konfirmasi email barumu'), say("Open this link to use this email for Notti:\n\n$link\n\nIt works for 24 hours. If you did not ask for it, ignore this email.\n", "Buka tautan ini untuk memakai email ini di Notti:\n\n$link\n\nBerlaku 24 jam. Jika kamu tidak memintanya, abaikan email ini.\n"))) throw new RuntimeException('mail() failed');
+    reply(new stdClass());
+}
+if ($route === 'POST auth/email/finish') {
+    // The app makes the sign-in value from email and password, so a new address needs a new value.
+    $d = input();
+    $proof = text($d, 'password', 100);
+    $next = text($d, 'next', 100);
+    limit(["f:$uid" => 10]);
+    $row = run('SELECT * FROM changes WHERE user_id = ? AND done = 0 AND expires > ? ORDER BY expires DESC LIMIT 1', [$uid, time()])->fetch();
+    if (!$row || !$row['opened']) reply(['error' => 'unopened'], 409);
+    $hash = (string) run('SELECT hash FROM passwords WHERE user_id = ?', [$uid])->fetchColumn();
+    if ($hash === '' || !password_verify($proof, $hash)) fail(403);
+    $nextHash = password_hash($next, PASSWORD_DEFAULT);
+    $undo = secret();
+    $ok = locked(function () use ($row, $uid, $hash, $nextHash, $undo) {
+        if (userOf($row['new']) !== '' || held($row['new'], $uid)) return false;
+        $v = run('SELECT salt, by_password FROM vaults WHERE user_id = ?', [$uid])->fetch() ?: ['salt' => '', 'by_password' => ''];
+        if (!run('UPDATE changes SET done = ?, undo = ?, old_hash = ?, old_lock = ?, old_salt = ? WHERE id = ? AND done = 0', [time(), hash('sha256', $undo), $hash, $v['by_password'], $v['salt'], $row['id']])->rowCount()) return false;
+        run('UPDATE users SET email = ? WHERE id = ?', [$row['new'], $uid]);
+        run('UPDATE passwords SET hash = ? WHERE user_id = ?', [$nextHash, $uid]);
+        foreach (['sessions', 'tickets', 'grants'] as $table) run("DELETE FROM $table WHERE user_id = ?", [$uid]);
+        return true;
+    });
+    if (!$ok) fail(409);
+    $link = here() . "/auth/v1/email/undo?t=$undo&l=$lang";
+    tell($row['old'], say('Notti: your email was changed', 'Notti: emailmu diganti'), say("Your Notti account now uses another email.\n\nIf this was not you, open this link in the next 7 days to take it back:\n\n$link\n", "Akun Notti-mu sekarang memakai email lain.\n\nJika itu bukan kamu, buka tautan ini dalam 7 hari untuk mengembalikannya:\n\n$link\n"));
+    reply(new stdClass());
+}
+if ($route === 'POST auth/delete') {
+    input();
+    proven();
+    $at = time() + 30 * 86400;
+    locked(function () use ($uid, $at) {
+        run('UPDATE users SET delete_at = ? WHERE id = ?', [$at, $uid]);
+        foreach (['sessions', 'tickets', 'grants'] as $table) run("DELETE FROM $table WHERE user_id = ?", [$uid]);
+    });
+    $day = gmdate('Y-m-d', $at);
+    tell($mine(), say('Notti: account deletion', 'Notti: penghapusan akun'), say("Your Notti account and its synced data will be deleted on $day.\n\nChanged your mind, or was it not you? Sign in before that day and the account stays.\n", "Akun Notti-mu dan data tersinkronnya akan dihapus pada $day.\n\nBerubah pikiran, atau itu bukan kamu? Masuk sebelum hari itu dan akunmu tetap ada.\n"));
+    reply(['at' => $at * 1000]);
+}
 if ($route === 'POST auth/password/set') {
     // Set or change. With by_password the key is locked again with the new password (after a recovery key).
     $d = input();
@@ -425,6 +989,7 @@ if ($route === 'POST auth/password/set') {
     $lock = isset($d['by_password']) ? text($d, 'by_password', 200) : '';
     $hash = run('SELECT hash FROM passwords WHERE user_id = ?', [$uid])->fetchColumn();
     if ($lock === '' && $hash && password_verify($proof, $hash)) reply();
+    if ($hash) proven(); // replacing a password takes more than an open session
     locked(function () use ($uid, $proof, $lock) {
         run('INSERT OR REPLACE INTO passwords VALUES (?, ?)', [$uid, password_hash($proof, PASSWORD_DEFAULT)]);
         if ($lock !== '') {
@@ -432,10 +997,9 @@ if ($route === 'POST auth/password/set') {
             run('DELETE FROM sessions WHERE user_id = ? AND access != ?', [$uid, hash('sha256', token())]);
         }
     });
-    if ($hash) {
-        $email = run('SELECT email FROM users WHERE id = ?', [$uid])->fetchColumn();
-        tell($email, 'Notti: password changed', "Your Notti password was changed.\n\nIf this was not you, sign in with an emailed code and use your recovery key to set a new one.\n");
-    }
+    if ($hash) tell($mine(), say('Notti: password changed', 'Notti: kata sandi diganti'), say(
+        "Your Notti password was changed.\n\nIf this was not you, sign in with an emailed code and use your recovery key to set a new one.\n",
+        "Kata sandi Notti-mu diganti.\n\nJika itu bukan kamu, masuk dengan kode email dan pakai kunci pemulihan untuk membuat yang baru.\n"));
     reply();
 }
 if ($route === 'POST auth/logout') {
